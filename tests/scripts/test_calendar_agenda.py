@@ -12,6 +12,7 @@ from calendar_agenda import (
     LinkKind,
     Status,
     contacts,
+    free_label,
     event_link,
     plain_text,
     today_agenda,
@@ -324,3 +325,49 @@ class AgendaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     _ = unittest.main()
+
+
+class FreeLabelTests(unittest.TestCase):
+    """The "Nothing scheduled for ..." section (#58); times are UTC, LA is UTC-7."""
+
+    old_tz: str | None = None
+    # Run in Los Angeles time like AgendaTests, without rerunning its tests.
+    setUpClass = AgendaTests.__dict__["setUpClass"]
+    tearDownClass = AgendaTests.__dict__["tearDownClass"]
+
+    def label(self, now: datetime, *events: str) -> str:
+        feed = today_agenda(ics(*events), now)
+        self.assertEqual(feed.free_label, free_label([*feed.done, *feed.events], now))
+        return feed.free_label
+
+    def test_mid_event_has_no_gap(self) -> None:
+        self.assertEqual(self.label(at(17, 30), *DAY), "")
+
+    def test_between_events_counts_to_the_next_start(self) -> None:
+        client = "DTSTART:20261022T210000Z\nDTEND:20261022T220000Z\nSUMMARY:Client" + ZOOM
+        nxt = "DTSTART:20261022T230000Z\nDTEND:20261022T233000Z\nSUMMARY:Next" + ZOOM
+        self.assertEqual(self.label(at(22), client, nxt), "Nothing scheduled for 1 hour")
+        self.assertEqual(self.label(at(22, 15), client, nxt), "Nothing scheduled for 45 min")
+        self.assertEqual(self.label(at(20, 30), nxt), "Nothing scheduled for 2 hours 30 min")
+        self.assertEqual(self.label(at(21, 29), nxt), "Nothing scheduled for 1 hour 31 min")
+
+    def test_after_the_last_event_is_the_rest_of_the_day(self) -> None:
+        self.assertEqual(self.label(at(21, 30), *DAY), "Nothing scheduled for the rest of the day")
+
+    def test_tomorrow_does_not_end_todays_gap(self) -> None:
+        early = "DTSTART:20261023T160000Z\nDTEND:20261023T170000Z\nSUMMARY:Tomorrow" + ZOOM
+        self.assertEqual(self.label(at(21, 30), early), "Nothing scheduled for the rest of the day")
+
+    def test_all_day_events_do_not_fill_time(self) -> None:
+        all_day = "DTSTART;VALUE=DATE:20261022\nDTEND;VALUE=DATE:20261023\nSUMMARY:Holiday"
+        self.assertEqual(self.label(at(21, 30), all_day), "Nothing scheduled for the rest of the day")
+        call = "DTSTART:20261022T220000Z\nDTEND:20261022T230000Z\nSUMMARY:Call" + ZOOM
+        self.assertEqual(self.label(at(21, 30), all_day, call), "Nothing scheduled for 30 min")
+
+    def test_no_events(self) -> None:
+        self.assertEqual(self.label(at(18)), "Nothing scheduled for the rest of the day")
+
+    def test_a_gap_under_a_minute_rounds_up(self) -> None:
+        call = "DTSTART:20261022T220000Z\nDTEND:20261022T230000Z\nSUMMARY:Call" + ZOOM
+        moment = datetime(2026, 10, 22, 21, 59, 30, tzinfo=UTC)
+        self.assertEqual(self.label(moment, call), "Nothing scheduled for 1 min")

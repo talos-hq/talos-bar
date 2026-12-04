@@ -2,7 +2,9 @@
 ~/dev/nixos calendar-py unchanged).
 
 The script prints JSON: date, events, done, tomorrow, next, live, following,
-next_label, countdown, next_hour_label, error. Rows carry payment_label and payment_state from the booking
+next_label, countdown, next_hour_label, free_label, error. free_label ("Nothing
+scheduled for 1 hour", "... for the rest of the day") leads the bar and popup during a
+break (#58). Rows carry payment_label and payment_state from the booking
 server's live feed (talos_bar.booking_payments), which pokes this item as soon as a
 snapshot arrives instead of waiting for the next tick. It reads the iCal file calendar-sync writes;
 without that file this glue adds nothing. TALOS_BAR_AGENDA_CMD, when set,
@@ -83,6 +85,7 @@ class Agenda(TypedDict, total=False):
     next_label: str
     countdown: str
     next_hour_label: str
+    free_label: str
     error: str
 
 
@@ -119,6 +122,25 @@ def _hm(epoch: float) -> str:
     return f"{datetime.fromtimestamp(epoch):%I:%M %p}".lstrip("0")
 
 
+def bar_text(a: Agenda) -> str:
+    """The bar cell's text for a feed."""
+    nxt, following = a.get("next"), a.get("following")
+    # A bare clock time reads as "starting now"; say how far off it is.
+    next_hour = a.get("next_hour_label")
+    free = a.get("free_label", "")
+    upcoming = f"Next {_hm(nxt['start'])} · {a.get('countdown', '')}".rstrip(" ·") if nxt else ""
+    if a.get("live"):
+        text = f"On call  │  {next_hour}" if next_hour else "In progress"
+    elif free:
+        # A break leads with how long it lasts, then the meeting after it (#58).
+        text = f"{free}  │  {upcoming}" if upcoming else free
+    else:
+        text = upcoming or "—"
+    if following and not next_hour:
+        text += f"  │  Next {_hm(following['start'])}"
+    return text
+
+
 if ENABLED:
     # A new bookings snapshot is in the cache: rerun the agenda now.
     booking_payments.ensure_started("agenda", lambda _snapshot: poke("agenda"))
@@ -127,18 +149,8 @@ if ENABLED:
     @every(seconds=30)
     def refresh(ctx: Context) -> Output:
         a = _fetch(ctx)
-        nxt, following = a.get("next"), a.get("following")
-        # A bare clock time reads as "starting now"; say how far off it is.
-        next_hour = a.get("next_hour_label")
-        if a.get("live"):
-            text = f"On call  │  {next_hour}" if next_hour else "In progress"
-        elif nxt:
-            text = f"Next {_hm(nxt['start'])} · {a.get('countdown', '')}".rstrip(" ·")
-        else:
-            text = "—"
-        if following and not next_hour:
-            text += f"  │  Next {_hm(following['start'])}"
-        out: Output = {"text": text, "icon": "view-calendar-agenda"}
+        nxt = a.get("next")
+        out: Output = {"text": bar_text(a), "icon": "view-calendar-agenda"}
         pill, color = badge(nxt)
         offline = payments_offline()
         if pill and not offline:
