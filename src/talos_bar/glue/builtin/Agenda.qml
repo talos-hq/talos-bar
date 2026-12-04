@@ -174,6 +174,24 @@ Item {
             }
         }
 
+        // During a break, lead with how long nothing is scheduled (#58).
+        Rectangle {
+            visible: !root.agenda.live && !!root.agenda.free_label
+            Layout.fillWidth: true
+            implicitHeight: freeText.implicitHeight + 20
+            radius: 8
+            color: Qt.alpha(Theme.text, 0.06)
+            Text_ {
+                id: freeText
+                anchors.fill: parent
+                anchors.margins: 10
+                text: root.agenda.free_label || ""
+                wrapMode: Text.WordWrap
+                font.bold: true
+                font.pixelSize: 18
+            }
+        }
+
         // Before a call starts, show its countdown and timed Join button.
         Rectangle {
             visible: !!root.agenda.next && !root.agenda.live

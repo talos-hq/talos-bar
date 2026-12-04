@@ -121,7 +121,9 @@ pub fn tasks_cell(list: Option<&Result<TaskList, String>>) -> String {
 /// meeting left today, the script not answered yet, or failed: the panel says why).
 pub fn agenda_cell(agenda: Option<&Result<Agenda, String>>) -> Option<String> {
     let Some(Ok(agenda)) = agenda else { return None };
-    let next = agenda.next.as_ref()?;
+    // A break leads with how long it lasts, then the meeting after it (#58).
+    let free = (!agenda.live && !agenda.free_label.is_empty()).then_some(agenda.free_label.as_str());
+    let Some(next) = agenda.next.as_ref() else { return free.map(str::to_owned) };
     let pill = next.payment_badge().map_or_else(String::new, |label| format!(" [{label}]"));
     if agenda.live || next.status == "current" {
         if agenda.next_hour_label.is_empty() {
@@ -130,7 +132,8 @@ pub fn agenda_cell(agenda: Option<&Result<Agenda, String>>) -> Option<String> {
         return Some(format!("On call · {}", agenda.next_hour_label));
     }
     let when = if agenda.next_label.is_empty() { next.time.split(" – ").next().unwrap_or_default() } else { &agenda.next_label };
-    Some(format!("{when} · {}{pill}", next.title).trim_start_matches(" · ").to_owned())
+    let upcoming = format!("{when} · {}{pill}", next.title).trim_start_matches(" · ").to_owned();
+    Some(free.map_or_else(|| upcoming.clone(), |free| format!("{free} │ {upcoming}")))
 }
 
 /// Tasks panel: Tasks.qml's header and sync note, then the glue's `_tooltip` rows. The glue's
@@ -394,6 +397,8 @@ pub struct Agenda {
     pub next_label: String,
     pub countdown: String,
     pub next_hour_label: String,
+    /// "Nothing scheduled for 1 hour", "... for the rest of the day", or "" (#58).
+    pub free_label: String,
     pub error: String,
 }
 
@@ -462,6 +467,10 @@ pub fn agenda_lines(agenda: &Agenda, max_rows: usize, now: f64, selected: Option
             ("Open calendar".to_owned(), Act::OpenCalendar),
         ]),
     ];
+    if !agenda.live && !agenda.free_label.is_empty() {
+        lines.push(Line::Separator);
+        lines.push(text(agenda.free_label.clone()));
+    }
     if let Some(next) = &agenda.next
         && !agenda.live
     {
@@ -912,6 +921,31 @@ mod tests {
         assert_eq!(agenda_cell(parse("{}").as_ref()), None);
         assert_eq!(agenda_cell(Some(&Err("boom".to_owned()))), None);
         assert_eq!(agenda_cell(None), None);
+    }
+
+    #[test]
+    fn a_break_leads_the_cell_and_panel_with_the_free_time() {
+        let parse = |raw: &str| Some(parse_agenda(raw));
+        let gap = parse(r#"{"next_label": "4:00 PM", "countdown": "in 1h 00m", "free_label": "Nothing scheduled for 1 hour",
+            "next": {"title": "Client", "status": "upcoming"}, "events": [{"title": "Client", "status": "upcoming"}]}"#);
+        assert_eq!(agenda_cell(gap.as_ref()).as_deref(), Some("Nothing scheduled for 1 hour │ 4:00 PM · Client"));
+        let lines = agenda_lines(&parse_agenda(r#"{"next_label": "4:00 PM", "countdown": "in 1h 00m", "free_label": "Nothing scheduled for 1 hour",
+            "next": {"title": "Client", "status": "upcoming"}, "events": [{"title": "Client", "status": "upcoming"}]}"#).expect("parse"), 10, 0.0, None);
+        let free = lines.iter().position(|l| *l == text("Nothing scheduled for 1 hour")).expect("free line");
+        let next = lines.iter().position(|l| *l == text("Next up: Client")).expect("next up");
+        assert!(free < next, "the break comes before the meeting after it");
+        assert_eq!(lines[free - 1], Line::Separator, "set apart from the header");
+
+        let rest = parse(r#"{"free_label": "Nothing scheduled for the rest of the day", "done": [{"title": "Gym", "status": "past"}]}"#);
+        assert_eq!(agenda_cell(rest.as_ref()).as_deref(), Some("Nothing scheduled for the rest of the day"));
+        let rest_lines = agenda_lines(rest.as_ref().and_then(|r| r.as_ref().ok()).expect("parse"), 10, 0.0, None);
+        assert!(rest_lines.contains(&text("Nothing scheduled for the rest of the day")));
+
+        // A live meeting wins over a stale label.
+        let live = parse(r#"{"live": true, "free_label": "Nothing scheduled for 5 min", "next": {"title": "Sync", "status": "current"}}"#);
+        assert_eq!(agenda_cell(live.as_ref()).as_deref(), Some("Now · Sync"));
+        let live_lines = agenda_lines(live.as_ref().and_then(|r| r.as_ref().ok()).expect("parse"), 10, 0.0, None);
+        assert!(!live_lines.contains(&text("Nothing scheduled for 5 min")));
     }
 
     #[test]

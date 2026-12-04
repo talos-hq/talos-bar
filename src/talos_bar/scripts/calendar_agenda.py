@@ -121,6 +121,9 @@ class Feed:
     countdown: str
     error: str
     next_hour_label: str = ""
+    # The open time before the next timed event today (#58): "Nothing scheduled for
+    # 1 hour 30 min", "... for the rest of the day", or "" while an event is running.
+    free_label: str = ""
 
 
 def _is_zoom(host: str) -> bool:
@@ -317,6 +320,34 @@ def _next_hour_label(events: list[IcalEvent], rows: list[Row], now: datetime) ->
     return "Next 1h: no booking"
 
 
+def _span(minutes: int) -> str:
+    """Word a positive number of minutes: "45 min", "1 hour", "2 hours 5 min"."""
+    hours, rest = divmod(minutes, HOUR_MINUTES)
+    if not hours:
+        return f"{rest} min"
+    words = f"{hours} hour" + ("s" if hours > 1 else "")
+    return f"{words} {rest} min" if rest else words
+
+
+def free_label(rows: list[Row], now: datetime) -> str:
+    """Say how long nothing is scheduled, from today's rows (#58).
+
+    All-day events do not fill time. While a timed event is in progress there is
+    no gap (""); otherwise the gap runs to the next timed event's start, or to the
+    end of the day when none is left.
+    """
+    timed = [row for row in rows if not row.all_day]
+    if any(row.status is Status.CURRENT for row in timed):
+        return ""
+    starts = [row.start for row in timed if row.status is Status.UPCOMING]
+    midnight = _local(now.astimezone().date() + timedelta(days=1)).timestamp()
+    upcoming = [start for start in starts if start < midnight]
+    if not upcoming:
+        return "Nothing scheduled for the rest of the day"
+    minutes = max(1, int((min(upcoming) - now.timestamp()) / 60 + 0.999))
+    return f"Nothing scheduled for {_span(minutes)}"
+
+
 def today_agenda(events: list[IcalEvent], now: datetime) -> Feed:
     """Build today's feed at `now`, which must be timezone-aware."""
     day = now.astimezone().date()
@@ -364,6 +395,7 @@ def today_agenda(events: list[IcalEvent], now: datetime) -> Feed:
             if chosen is not None and chosen.meeting and chosen.status is Status.CURRENT
             else ""
         ),
+        free_label=free_label(rows, now),
     )
 
 
