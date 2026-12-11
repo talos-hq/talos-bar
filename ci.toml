@@ -76,6 +76,7 @@ tests = [
   "tests/test_glue.py",
   "tests/test_hover.py",
   "tests/test_search.py",
+  "tests/test_tasks_board.py",
   "tests/test_tasks_failures.py",
   "tests/test_tasks_focus.py",
   "tests/test_tasks_md.py",
