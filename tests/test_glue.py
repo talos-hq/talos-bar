@@ -68,3 +68,33 @@ def test_agenda_bar_leads_with_the_free_time(monkeypatch: pytest.MonkeyPatch) ->
     assert bar_text(live) == "In progress"
     assert bar_text({"next": nxt, "countdown": "in 5 min"}) == f"Next {when} · in 5 min"
     assert bar_text({}) == "—"
+
+
+def test_agenda_bar_pill_during_a_call_names_the_current_meeting(monkeypatch: pytest.MonkeyPatch) -> None:
+    # #61: during a call `next` is the meeting in progress, but the cell's text ends with
+    # the following slot's time; a bare pill read as that later meeting's payment.
+    monkeypatch.setenv("TALOS_BAR_AGENDA_CMD", "")
+    spec = importlib.util.spec_from_file_location("agenda_pill", glue.glue_dirs()[0] / "agenda.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    bar_badge = cast("Callable[[Mapping[str, object]], tuple[str, str]]", module.bar_badge)
+    current = {
+        "start": 1_792_000_000.0,
+        "title": "Unpaid call",
+        "payment_label": "unpaid",
+        "payment_state": "unpaid",
+    }
+    later = {
+        "start": 1_792_003_600.0,
+        "title": "Paid call",
+        "payment_label": "$Paid",
+        "payment_state": "paid",
+    }
+    live = {"live": True, "next": current, "following": later, "next_hour_label": "booked at 1:00 PM"}
+    assert bar_badge(live) == ("Now: unpaid", "#f5c518")
+    # Before a call, `next` is the meeting the text names: the bare pill is right.
+    assert bar_badge({"live": False, "next": later}) == ("$Paid", "#2ecc71")
+    free = {"title": "Free", "payment_label": "", "payment_state": ""}
+    assert bar_badge({"live": True, "next": free}) == ("", "")
+    assert bar_badge({}) == ("", "")

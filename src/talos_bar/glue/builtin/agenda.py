@@ -89,6 +89,19 @@ class Agenda(TypedDict, total=False):
     error: str
 
 
+def bar_badge(a: Agenda) -> tuple[str, str]:
+    """``(text, colour)`` of the bar cell's payment pill, or ``("", "")``.
+
+    During a call ``next`` is the meeting in progress while the cell's text ends with
+    the *following* slot's time ("On call │ Next 1h: booked at 1:00 PM"), so a bare
+    pill read as that later meeting's payment (#61). It says "Now:" instead.
+    """
+    text, color = badge(a.get("next"))
+    if text and a.get("live"):
+        text = f"Now: {text}"
+    return text, color
+
+
 class AgendaPopup(Agenda):
     component: str
     payments_offline: str
@@ -149,9 +162,8 @@ if ENABLED:
     @every(seconds=30)
     def refresh(ctx: Context) -> Output:
         a = _fetch(ctx)
-        nxt = a.get("next")
         out: Output = {"text": bar_text(a), "icon": "view-calendar-agenda"}
-        pill, color = badge(nxt)
+        pill, color = bar_badge(a)
         offline = payments_offline()
         if pill and not offline:
             out["badge"], out["badge_color"] = pill, color
