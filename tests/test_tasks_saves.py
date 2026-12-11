@@ -71,7 +71,8 @@ Item {
     app.processEvents()
     root = engine.rootObjects()[0]
     bar.setProperty("testRoot", root)
-    text = next(o for o in root.findChildren(QObject) if o.property("cursorPosition") is not None)
+    text = root.findChild(QObject, "tasksEditor")
+    assert text is not None
     yield bar, pool, text
     bar.close()
     while pool.jobs:
