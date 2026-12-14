@@ -47,6 +47,7 @@ class Row(TypedDict):
     tomorrow: bool
     payment_label: str
     payment_state: str
+    visit_status: str
 
 
 # The pill colours for a booking's payment state; other states get no pill.
@@ -96,7 +97,10 @@ def bar_badge(a: Agenda) -> tuple[str, str]:
     the *following* slot's time ("On call │ Next 1h: booked at 1:00 PM"), so a bare
     pill read as that later meeting's payment (#61). It says "Now:" instead.
     """
-    text, color = badge(a.get("next"))
+    row = a.get("next")
+    text, color = badge(row)
+    if row and (visit := row.get("visit_status")):
+        text = f"{visit} · {text}" if text else visit
     if text and a.get("live"):
         text = f"Now: {text}"
     return text, color
