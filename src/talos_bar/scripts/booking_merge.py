@@ -39,6 +39,7 @@ class Booking:
     status: str
     label: str
     state: str
+    visit_status: str = ""
 
 
 def _epoch(value: object) -> float | None:
@@ -94,6 +95,7 @@ def parse_bookings(snapshot: object) -> list[Booking]:
         if status in CANCELLED:
             continue
         label, state = payment_state(raw)  # pyright: ignore[reportUnknownArgumentType]
+        visit = str(raw.get("visit_status") or "")
         out.append(
             Booking(
                 id=str(raw.get("id") or ""),
@@ -105,6 +107,7 @@ def parse_bookings(snapshot: object) -> list[Booking]:
                 status=status,
                 label=label,
                 state=state,
+                visit_status=visit if visit in ("New", "Returning") else "",
             )
         )
     return out

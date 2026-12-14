@@ -125,14 +125,18 @@ pub fn agenda_cell(agenda: Option<&Result<Agenda, String>>) -> Option<String> {
     let free = (!agenda.live && !agenda.free_label.is_empty()).then_some(agenda.free_label.as_str());
     let Some(next) = agenda.next.as_ref() else { return free.map(str::to_owned) };
     let pill = next.payment_badge().map_or_else(String::new, |label| format!(" [{label}]"));
+    let visit = match next.visit_status.as_str() {
+        "New" | "Returning" => format!(" [{}]", next.visit_status),
+        _ => String::new(),
+    };
     if agenda.live || next.status == "current" {
         if agenda.next_hour_label.is_empty() {
-            return Some(format!("Now · {}{pill}", next.title));
+            return Some(format!("Now{visit} · {}{pill}", next.title));
         }
-        return Some(format!("On call · {}", agenda.next_hour_label));
+        return Some(format!("On call{visit} · {}", agenda.next_hour_label));
     }
     let when = if agenda.next_label.is_empty() { next.time.split(" – ").next().unwrap_or_default() } else { &agenda.next_label };
-    let upcoming = format!("{when} · {}{pill}", next.title).trim_start_matches(" · ").to_owned();
+    let upcoming = format!("{when}{visit} · {}{pill}", next.title).trim_start_matches(" · ").to_owned();
     Some(free.map_or_else(|| upcoming.clone(), |free| format!("{free} │ {upcoming}")))
 }
 
@@ -367,6 +371,7 @@ pub struct Meeting {
     pub payment_label: String,
     /// "paid" | "unpaid" | "other", or "" with no booking.
     pub payment_state: String,
+    pub visit_status: String,
 }
 
 impl Meeting {
@@ -946,6 +951,15 @@ mod tests {
         assert_eq!(agenda_cell(live.as_ref()).as_deref(), Some("Now · Sync"));
         let live_lines = agenda_lines(live.as_ref().and_then(|r| r.as_ref().ok()).expect("parse"), 10, 0.0, None);
         assert!(!live_lines.contains(&text("Nothing scheduled for 5 min")));
+    }
+
+    #[test]
+    fn visit_status_stays_with_the_current_or_upcoming_booking() {
+        let parse = |raw: &str| Some(parse_agenda(raw));
+        let upcoming = parse(r#"{"next_label":"10 AM","next":{"title":"Sync","visit_status":"New"}}"#);
+        assert_eq!(agenda_cell(upcoming.as_ref()).as_deref(), Some("10 AM [New] · Sync"));
+        let live = parse(r#"{"live":true,"next_hour_label":"Free","next":{"visit_status":"Returning"}}"#);
+        assert_eq!(agenda_cell(live.as_ref()).as_deref(), Some("On call [Returning] · Free"));
     }
 
     #[test]

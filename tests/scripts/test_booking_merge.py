@@ -43,7 +43,10 @@ def test_label_mapping() -> None:
     assert payment_state(booking(paid=False, payment_label="$Paid")) == ("$Paid", "paid")
     unpaid = booking(paid=False, payment_status="unpaid", payment_label="unpaid")
     assert payment_state(unpaid) == ("unpaid", "unpaid")
-    assert payment_state(booking(paid=False, payment_status="unpaid", payment_label="")) == ("unpaid", "unpaid")
+    assert payment_state(booking(paid=False, payment_status="unpaid", payment_label="")) == (
+        "unpaid",
+        "unpaid",
+    )
     assert payment_state(booking(paid=False, payment_label="waived")) == ("waived", "other")
     assert payment_state(booking(paid=False, payment_label="refunded")) == ("refunded", "other")
     assert payment_state(booking(paid=False, payment_label="", payment_status="")) == ("", "other")
@@ -104,9 +107,10 @@ def test_agenda_rows_get_payment_and_missing_bookings_appear() -> None:
     bookings = parse_bookings(
         {
             "bookings": [
-                booking(),
+                booking(visit_status="Returning"),
                 booking(
                     id="b2",
+                    visit_status="New",
                     start_utc="2026-10-22T22:00:00Z",
                     end_utc="2026-10-22T22:30:00Z",
                     name="Grace Hopper",
@@ -121,12 +125,18 @@ def test_agenda_rows_get_payment_and_missing_bookings_appear() -> None:
     feed = agenda_with_bookings(events, bookings, datetime(2026, 10, 22, 18, 0, tzinfo=UTC))
     by_title = {row.title: row for row in feed.events}
     assert set(by_title) == {"Consultation", "Gym", "Consultation: Grace Hopper"}
-    assert (by_title["Consultation"].payment_label, by_title["Consultation"].payment_state) == ("$Paid", "paid")
+    assert (by_title["Consultation"].payment_label, by_title["Consultation"].payment_state) == (
+        "$Paid",
+        "paid",
+    )
     assert by_title["Gym"].payment_state == ""
     added = by_title["Consultation: Grace Hopper"]
     assert (added.payment_label, added.payment_state, added.meeting) == ("unpaid", "unpaid", True)
     assert added.emails == ["grace@example.com"]
     assert feed.next is not None
+    assert feed.next.visit_status == "Returning"
+    assert added.visit_status == "New"
+    assert by_title["Gym"].visit_status == ""
     assert (feed.next.title, feed.next.payment_state) == ("Consultation", "paid")
 
 

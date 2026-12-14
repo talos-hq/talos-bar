@@ -24,9 +24,7 @@ BOOKING_EVENT_TYPE = "talosBooking"
 HOUR_MINUTES = 60
 # The TLD must be lowercase: descriptions often run an address straight into
 # the next label ("x@site.com.auWebsite: ..."), and that cuts it off there.
-EMAIL_PATTERN = re.compile(
-    r"(?<![\w.+/-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,}(?![a-z])"
-)
+EMAIL_PATTERN = re.compile(r"(?<![\w.+/-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,}(?![a-z])")
 # Ten or more digits, optionally +country, with the usual separators.
 PHONE_PATTERN = re.compile(r"(?<![\w/=])\+?\(?\d[\d ().-]{8,}\d(?![\d,#])")
 PHONE_DIGITS = 10
@@ -34,9 +32,7 @@ PHONE_DIGITS = 10
 CONTACT_LIMIT = 3
 # The hover card shows the description, not a whole pasted document.
 DETAIL_LIMIT = 8000
-MEETING_ID_PATTERN = re.compile(
-    r"(?:meeting id|passcode|password|pin)\s*[:#]?\s*[\d ]+", re.IGNORECASE
-)
+MEETING_ID_PATTERN = re.compile(r"(?:meeting id|passcode|password|pin)\s*[:#]?\s*[\d ]+", re.IGNORECASE)
 TAG_PATTERN = re.compile(r"<[^>]+>")
 BREAK_PATTERN = re.compile(r"<\s*(?:br|/p|/div|/li)\s*/?>", re.IGNORECASE)
 # While a meeting runs, the tab also shows one that starts before it ends or
@@ -99,6 +95,7 @@ class Row:
     # and its state, "paid" | "unpaid" | "other" ("" for no booking).
     payment_label: str = ""
     payment_state: str = ""
+    visit_status: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -451,7 +448,7 @@ def _annotated(row: Row, bookings: list[Booking]) -> Row:
     found = match(bookings, row.start, row.emails, row.title)
     if found is None:
         return row
-    return replace(row, payment_label=found.label, payment_state=found.state)
+    return replace(row, payment_label=found.label, payment_state=found.state, visit_status=found.visit_status)
 
 
 def annotate(feed: Feed, bookings: list[Booking]) -> Feed:

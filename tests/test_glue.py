@@ -98,3 +98,8 @@ def test_agenda_bar_pill_during_a_call_names_the_current_meeting(monkeypatch: py
     free = {"title": "Free", "payment_label": "", "payment_state": ""}
     assert bar_badge({"live": True, "next": free}) == ("", "")
     assert bar_badge({}) == ("", "")
+    assert bar_badge({"next": {**free, "visit_status": "New"}}) == ("New", "")
+    assert bar_badge({**live, "next": {**current, "visit_status": "Returning"}}) == (
+        "Now: Returning · unpaid",
+        "#f5c518",
+    )
