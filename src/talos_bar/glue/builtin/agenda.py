@@ -149,8 +149,10 @@ def bar_text(a: Agenda) -> str:
     if a.get("live"):
         text = f"On call  │  {next_hour}" if next_hour else "In progress"
     elif free:
-        # A break leads with how long it lasts, then the meeting after it (#58).
-        text = f"{free}  │  {upcoming}" if upcoming else free
+        # A break leads with the fact that it is one (#58). Its length is the
+        # countdown already in `upcoming` (the gap ends where that event
+        # starts), so only the gap with nothing after it spells its own label.
+        text = f"Free  │  {upcoming}" if upcoming else free
     else:
         text = upcoming or "—"
     if following and not next_hour:
