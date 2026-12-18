@@ -33,6 +33,14 @@ class Rich(TypedDict, total=False):
     badge: str  # a short pill after the text ("$Paid"), drawn in badge_color
     badge_color: str
     tooltip: str
+    # How loudly the cell asks for attention: "" (normal), "soon" (amber),
+    # "urgent" (amber, pulsing), "due" (red, pulsing) or "overdue" (solid red).
+    alert: str
+    # Opens this item's popup when it differs from the token the previous
+    # refresh returned. A changing token gives "open once per event": return
+    # the same token while nothing new happened, a new one to open again, and
+    # "" to stand down. The popup opens without taking the keyboard.
+    open_popup: str
 
 
 Output = str | Rich | None

@@ -10,6 +10,9 @@ Item {
     property bool expanded: false
     readonly property bool hovered: hover.hovered
     signal activated()
+    // glue.Rich.alert: "", "soon", "urgent", "due" or "overdue".
+    readonly property string alert: model.alert || ""
+    readonly property color alertColor: alert === "due" || alert === "overdue" ? Theme.negative : Theme.neutral
 
     implicitWidth: (model.plain ? content.implicitWidth + 12 : Math.max(64, content.implicitWidth + 22))
     implicitHeight: Theme.barHeight
@@ -23,6 +26,24 @@ Item {
         border.width: 1
         border.color: Qt.alpha(Theme.highlight, 0.35)
         Behavior on color { ColorAnimation { duration: 120 } }
+    }
+    // An item asking for attention: amber when soon, pulsing when it is close
+    // or due now, solid red once it is late (talos-bar#65).
+    Rectangle {
+        visible: tab.alert !== ""
+        anchors.fill: parent
+        anchors.margins: 4
+        radius: 7
+        color: Qt.alpha(tab.alertColor, tab.alert === "overdue" ? 0.9 : 0.35)
+        border.width: 1
+        border.color: tab.alertColor
+        SequentialAnimation on opacity {
+            running: tab.alert === "urgent" || tab.alert === "due"
+            loops: Animation.Infinite
+            alwaysRunToEnd: true
+            NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
+            NumberAnimation { to: 1.0; duration: 700; easing.type: Easing.InOutSine }
+        }
     }
     Rectangle {
         // The plain style still answers the pointer, as Plasma's clock does.
@@ -67,7 +88,7 @@ Item {
             Label {
                 Layout.alignment: Qt.AlignHCenter
                 text: tab.model.text
-                color: tab.model.error ? Theme.negative : Theme.text
+                color: tab.model.error && tab.alert !== "overdue" ? Theme.negative : Theme.text
                 font.pixelSize: tab.model.subtext !== "" ? 15 : 12
                 font.bold: !tab.model.plain
             }

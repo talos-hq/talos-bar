@@ -91,6 +91,18 @@ The API covers:
   and `ctx.platform` (open a URL, focus an app, OS name), all cross-platform.
 - `ctx.backends.*`: the agenda and tasks backends, so glue can reuse them.
 
+A refresh may return a dict (`glue.Rich`) instead of a string: `text`,
+`subtext`, `icon`, `dot`, `badge`/`badge_color`, `tooltip`, and two fields for
+things that must not be missed (talos-bar#65):
+
+- `alert`: `"soon"` (amber), `"urgent"` (amber, pulsing), `"due"` (red,
+  pulsing) or `"overdue"` (solid red) restyles the cell.
+- `open_popup`: a token. When it differs from the previous refresh's token the
+  bar opens that item's popup, without taking the keyboard (its QML calls
+  `bar.focusPopup()` when the user starts typing). Keep returning the same
+  token while nothing new happened; return a new one to open it again. The Due
+  chip (`docs/DEADLINES.md`) is the user.
+
 Rules that keep the glue safe to change:
 
 - **Hot reload:** a file watcher reloads a module when it changes. No restart.

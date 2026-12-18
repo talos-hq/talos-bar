@@ -29,6 +29,9 @@
           preFixup = ''
             makeWrapperArgs+=(${pkgs.lib.concatMapStringsSep " " (v: "--unset ${v}") qtEnv})
             makeWrapperArgs+=("''${qtWrapperArgs[@]}")
+            # talos-deadlines notify runs from a systemd timer with a bare PATH:
+            # give it notify-send and git, after whatever the caller already has.
+            makeWrapperArgs+=(--suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.libnotify pkgs.git ]})
           '';
           meta.mainProgram = "talos-bar";
         };

@@ -56,6 +56,7 @@ def _blank_view(it: glue.Item) -> dict[str, object]:
         "dot": "",
         "badge": "",
         "badgeColor": "",
+        "alert": "",
         "tooltip": "",
         "error": False,
         "plain": it.plain,
@@ -154,6 +155,8 @@ class Bar(QObject):
         self._pool = QThreadPool.globalInstance()
         self._actions: dict[str, list[tuple[glue.Item, str, str, str, int]]] = {}
         self._popup_versions: dict[str, int] = {}
+        # Last `open_popup` token per item; see glue.Rich.
+        self._popup_tokens: dict[str, str] = {}
         self._drafts: dict[str, str] = {}
         self._draft_bases: dict[str, str] = {}
         self._draft_errors: dict[str, str] = {}
@@ -281,7 +284,13 @@ class Bar(QObject):
             v["dot"] = rich.get("dot", "")
             v["badge"] = rich.get("badge", "")
             v["badgeColor"] = rich.get("badge_color", "")
+            v["alert"] = rich.get("alert", "")
             v["tooltip"] = rich.get("tooltip", "")
+            token = rich.get("open_popup", "")
+            previous = self._popup_tokens.get(item_id, "")
+            self._popup_tokens[item_id] = token
+            if token and token != previous:
+                self.open(item_id)
         elif not error:
             v["text"] = str(out)
         self._item_views[item_id].changed.emit()
@@ -352,6 +361,17 @@ class Bar(QObject):
         self.popupChanged.emit()
         self.focusChanged.emit()
         self._request_popup(it)
+
+    @Slot()
+    def focusPopup(self) -> None:
+        """Pin the open popup and hand it the keyboard, as a click on its tab does.
+
+        A popup that glue opened by itself (`open_popup`) does not take the
+        keyboard; its QML calls this when the user starts typing in it.
+        """
+        if self._open and not self._focus:
+            self._focus = True
+            self.focusChanged.emit()
 
     @Slot()
     def close(self) -> None:
