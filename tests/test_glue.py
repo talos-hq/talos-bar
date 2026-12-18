@@ -59,8 +59,11 @@ def test_agenda_bar_leads_with_the_free_time(monkeypatch: pytest.MonkeyPatch) ->
     nxt = {"start": 1_792_000_000.0, "title": "Client"}
     when = hm(1_792_000_000.0)
     free = "Nothing scheduled for 1 hour"
+    # The gap ends where the next event starts, so its length IS the countdown:
+    # saying both doubled the cell's width and pushed the centered bar under the
+    # pager strip. One word keeps the "you are free" signal (#58).
     assert bar_text({"free_label": free, "next": nxt, "countdown": "in 1h 00m"}) == (
-        f"{free}  │  Next {when} · in 1h 00m"
+        f"Free  │  Next {when} · in 1h 00m"
     )
     rest = "Nothing scheduled for the rest of the day"
     assert bar_text({"free_label": rest, "next": None}) == rest
