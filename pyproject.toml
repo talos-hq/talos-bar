@@ -17,6 +17,8 @@ dependencies = [
 talos-bar = "talos_bar.__main__:main"
 # The agent interface to TASKS.md; see docs/agents/tasks-md/SKILL.md.
 talos-tasks = "talos_bar.tasks_md:main"
+# Sticky obligations behind the Due chip; see docs/DEADLINES.md.
+talos-deadlines = "talos_bar.deadlines.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6", "basedpyright>=1.20"]
