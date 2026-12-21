@@ -156,3 +156,29 @@ def test_load_bookings_ignores_missing_bad_and_stale(tmp_path: Path) -> None:
     old = path.stat().st_mtime - 2 * 86400
     os.utime(path, (old, old))
     assert load_bookings(path) == []
+
+
+def test_instructor_contact_and_zoom_without_calendar_sync() -> None:
+    url = "https://app.zoom.us/wc/98765432101/join?pwd=xyz"
+    moment = datetime(2026, 10, 22, 18, 0, tzinfo=UTC)
+    raw = booking(zoom_join_url=url, client_details="Call +1 415 555 0132", payment_scope="reservation")
+    feed = agenda_with_bookings([], parse_bookings({"bookings": [raw]}), moment)
+    row = feed.events[0]
+    assert row.url == url
+    assert row.join_url == "zoommtg://zoom.us/join?action=join&confno=98765432101&pwd=xyz"
+    assert "415" in row.details and row.emails == ["ada@example.com"]
+    assert row.payment_label == "Reservation paid"
+    raw["zoom_join_url"] = "https://zoom.us.example.invalid/j/123456789"
+    safe = agenda_with_bookings([], parse_bookings({"bookings": [raw]}), moment)
+    assert not safe.events[0].join_url
+
+
+def test_link_only_the_matching_calendar_appointment() -> None:
+    url = "https://us02web.zoom.us/j/12345678901"
+    entries = ics(
+        "DTSTART:20261022T190000Z\nDTEND:20261022T200000Z\nSUMMARY:Pilot\nDESCRIPTION:ada@example.com",
+        "DTSTART:20261022T190000Z\nDTEND:20261022T200000Z\nSUMMARY:Other",
+    )
+    bookings = parse_bookings({"bookings": [booking(zoom_join_url=url)]})
+    feed = agenda_with_bookings(entries, bookings, datetime(2026, 10, 22, 18, 0, tzinfo=UTC))
+    assert {row.title: row.url for row in feed.events} == {"Pilot": url, "Other": ""}

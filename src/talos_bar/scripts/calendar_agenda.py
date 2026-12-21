@@ -127,7 +127,7 @@ def _is_zoom(host: str) -> bool:
     return any(host == domain or host.endswith("." + domain) for domain in ("zoom.us", "zoom.com"))
 
 
-ZOOM_MEETING_ID = re.compile(r"/(?:j|w|s)/(\d{9,11})/?$")
+ZOOM_MEETING_ID = re.compile(r"/(?:j|w|s|wc)/(\d{9,11})(?:/join)?/?$")
 
 
 def zoom_join_url(url: str) -> str:
@@ -415,14 +415,39 @@ def _event_start(event: IcalEvent) -> float | None:
     return _local(event.start).timestamp() if isinstance(event.start, datetime) else None
 
 
+def _booking_zoom(booking: Booking) -> str:
+    """Only a Zoom join link from the matched booking may supply the agenda action."""
+    url = booking.zoom_join_url
+    try:
+        parts = urlparse(url)
+        if (
+            parts.scheme == "https"
+            and parts.username is None
+            and parts.port in (None, 443)
+            and _is_zoom((parts.hostname or "").lower())
+            and (ZOOM_MEETING_ID.fullmatch(parts.path) or re.fullmatch(r"/my/[a-zA-Z0-9_.-]+", parts.path))
+            and not any(c.isspace() for c in url)
+        ):
+            return url
+    except ValueError:
+        return ""
+    return ""
+
+
 def with_bookings(events: list[IcalEvent], bookings: list[Booking]) -> list[IcalEvent]:
     """Add an event for each booking no calendar event matches: they are real meetings."""
-    known = [
-        found
-        for event in events
-        if not event.cancelled and (start := _event_start(event)) is not None
-        if (found := match(bookings, start, contacts(event)[0], event.summary)) is not None
-    ]
+    merged: list[IcalEvent] = []
+    known: list[Booking] = []
+    for event in events:
+        start = _event_start(event)
+        if not event.cancelled and start is not None:
+            found = match(bookings, start, contacts(event)[0], event.summary)
+            if found:
+                known.append(found)
+                url = _booking_zoom(found)
+                if url:
+                    event = replace(event, location=url)
+        merged.append(event)
     extra = [
         IcalEvent(
             summary=booking_title(booking),
@@ -430,7 +455,7 @@ def with_bookings(events: list[IcalEvent], bookings: list[Booking]) -> list[Ical
             end=datetime.fromtimestamp(booking.end, UTC),
             duration=None,
             cancelled=False,
-            location="",
+            location=_booking_zoom(booking),
             description=booking.email,
             url="",
             transparent=False,
@@ -439,7 +464,7 @@ def with_bookings(events: list[IcalEvent], bookings: list[Booking]) -> list[Ical
         for booking in bookings
         if booking not in known
     ]
-    return events + extra
+    return merged + extra
 
 
 def _annotated(row: Row, bookings: list[Booking]) -> Row:
@@ -448,7 +473,16 @@ def _annotated(row: Row, bookings: list[Booking]) -> Row:
     found = match(bookings, row.start, row.emails, row.title)
     if found is None:
         return row
-    return replace(row, payment_label=found.label, payment_state=found.state, visit_status=found.visit_status)
+    details = row.details
+    if found.client_details and found.client_details not in details:
+        details = plain_text(details + "\n" + found.client_details)
+    return replace(
+        row,
+        details=details,
+        payment_label=found.label,
+        payment_state=found.state,
+        visit_status=found.visit_status,
+    )
 
 
 def annotate(feed: Feed, bookings: list[Booking]) -> Feed:
