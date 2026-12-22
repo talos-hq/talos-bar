@@ -929,6 +929,44 @@ mod tests {
     }
 
     #[test]
+    fn opaque_non_zoom_commitment_gets_next_tag_without_join_button() {
+        let agenda = parse_agenda(
+            r#"{
+                "live": true,
+                "next_hour_label": "Next 1h: booked at 11:00 AM",
+                "next": {"title": "Morning call", "time": "10:00 AM – 11:00 AM", "status": "current", "meeting": true, "link_kind": "Zoom", "url": "https://zoom.us/j/123456789"},
+                "events": [
+                    {"title": "Morning call", "time": "10:00 AM – 11:00 AM", "status": "current", "meeting": true, "link_kind": "Zoom", "url": "https://zoom.us/j/123456789"},
+                    {"title": "Mike Adams Show", "time": "11:00 AM – 12:00 PM", "status": "upcoming", "meeting": true, "link_kind": "Calendar", "url": "https://calendar.google.com/event?eid=1"},
+                    {"title": "Noon call", "time": "12:00 PM – 1:00 PM", "status": "upcoming", "meeting": true, "link_kind": "Zoom", "url": "https://zoom.us/j/987654321"}
+                ]
+            }"#,
+        )
+        .expect("parse");
+        let lines = agenda_lines(&agenda, 10, 0.0, None);
+        assert!(lines.contains(&text("Next 1h: booked at 11:00 AM")));
+        assert!(lines.iter().any(|l| matches!(l, Line::Row { text, .. } if text == "NEXT · 11:00 AM – 12:00 PM  Mike Adams Show")));
+        assert!(lines.iter().any(|l| matches!(l, Line::Row { text, .. } if text == "12:00 PM – 1:00 PM  Noon call")));
+
+        let live_show = parse_agenda(
+            r#"{
+                "live": true,
+                "next_hour_label": "Next 1h: booked at 12:00 PM",
+                "next": {"title": "Mike Adams Show", "time": "11:00 AM – 12:00 PM", "status": "current", "meeting": true, "link_kind": "Calendar", "url": "https://calendar.google.com/event?eid=1"},
+                "events": [
+                    {"title": "Mike Adams Show", "time": "11:00 AM – 12:00 PM", "status": "current", "meeting": true, "link_kind": "Calendar", "url": "https://calendar.google.com/event?eid=1"},
+                    {"title": "Noon call", "time": "12:00 PM – 1:00 PM", "status": "upcoming", "meeting": true, "link_kind": "Zoom", "url": "https://zoom.us/j/987654321"}
+                ]
+            }"#,
+        )
+        .expect("parse");
+        assert!(!joinable(&live_show, 0.0), "non-Zoom commitments must not offer Zoom join");
+        let show_lines = agenda_lines(&live_show, 10, 0.0, None);
+        assert!(!show_lines.iter().any(|l| matches!(l, Line::Buttons(b) if b.iter().any(|(label, _)| label.contains("Join Zoom")))));
+        assert!(show_lines.iter().any(|l| matches!(l, Line::Row { text, .. } if text == "NEXT · 12:00 PM – 1:00 PM  Noon call")));
+    }
+
+    #[test]
     fn a_break_leads_the_cell_and_panel_with_the_free_time() {
         let parse = |raw: &str| Some(parse_agenda(raw));
         let gap = parse(r#"{"next_label": "4:00 PM", "countdown": "in 1h 00m", "free_label": "Nothing scheduled for 1 hour",

@@ -78,7 +78,7 @@ class Row:
     end: float
     all_day: bool
     status: Status
-    # A joinable meeting, as opposed to a block of time on the calendar.
+    # A timed, busy scheduled commitment (not all-day, transparent, or a focus/OOO block).
     meeting: bool
     location: str
     url: str
@@ -234,7 +234,6 @@ def _row(event: IcalEvent, day: date, now: datetime) -> Row | None:
     link = event_link(event)
     meeting = (
         not all_day
-        and (link.kind is LinkKind.ZOOM or event.event_type == BOOKING_EVENT_TYPE)
         and not event.transparent
         and event.event_type not in BLOCK_EVENT_TYPES
     )
@@ -261,15 +260,22 @@ def _row(event: IcalEvent, day: date, now: datetime) -> Row | None:
 def select_next(rows: list[Row]) -> Row | None:
     """Choose the event the tab shows.
 
-    A meeting in progress stays selected until it ends; otherwise the next
-    meeting to start. Calendar blocks overlap meetings freely, so they are
-    considered only when no meeting remains today -- a long block that began
-    earlier must not hold the tab on its start time.
+    A scheduled event in progress stays selected until it ends; otherwise the
+    next scheduled event to start. When a multi-hour calendar block overlaps an
+    active Zoom call, the Zoom call wins; all-day, transparent, and typed
+    focus/OOO blocks are considered only when no scheduled event remains today.
     """
     live = [row for row in rows if row.status in (Status.CURRENT, Status.UPCOMING)]
     pool = [row for row in live if row.meeting] or live
     current = [row for row in pool if row.status is Status.CURRENT]
-    return min(current or pool, key=lambda row: (row.start, row.end, row.title), default=None)
+    if current:
+        zoom_current = [row for row in current if row.link_kind is LinkKind.ZOOM]
+        return min(zoom_current or current, key=lambda row: (row.start, row.end, row.title))
+    return min(
+        pool,
+        key=lambda row: (row.start, row.link_kind is not LinkKind.ZOOM, row.end, row.title),
+        default=None,
+    )
 
 
 def select_following(rows: list[Row], chosen: Row | None) -> Row | None:
