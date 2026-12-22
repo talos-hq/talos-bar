@@ -182,3 +182,21 @@ def test_link_only_the_matching_calendar_appointment() -> None:
     bookings = parse_bookings({"bookings": [booking(zoom_join_url=url)]})
     feed = agenda_with_bookings(entries, bookings, datetime(2026, 10, 22, 18, 0, tzinfo=UTC))
     assert {row.title: row.url for row in feed.events} == {"Pilot": url, "Other": ""}
+
+
+def test_owner_booking_zoom_join_url_populates_before_calendar_sync() -> None:
+    url = "https://app.zoom.us/wc/89228394592/join"
+    raw = booking(
+        name="Mike",
+        email="mta@openrangeconsulting.com",
+        event_type={"slug": "orc", "title": "Open Range Consulting Office Hours"},
+        paid=False,
+        payment_status="none",
+        payment_label="free",
+        zoom_join_url=url,
+    )
+    feed = agenda_with_bookings([], parse_bookings({"bookings": [raw]}), datetime(2026, 10, 22, 18, 0, tzinfo=UTC))
+    [row] = feed.events
+    assert row.meeting is True
+    assert row.url == url
+    assert row.join_url == "zoommtg://zoom.us/join?action=join&confno=89228394592"

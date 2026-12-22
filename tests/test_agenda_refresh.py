@@ -220,6 +220,41 @@ def test_row_zoom_link_copies_on_right_click(h: Harness) -> None:
     assert h.app.clipboard().text() == "https://zoom.us/j/1234567800?pwd=secret"
 
 
+def test_next_booking_index_highlights_opaque_non_zoom_event_without_join_button(h: Harness) -> None:
+    live_call = row(0, status="current", title="Morning call")
+    opaque_show = row(
+        1,
+        status="upcoming",
+        title="Mike Adams Show",
+        meeting=True,
+        link_kind="Calendar",
+        url="https://calendar.google.com/event?eid=1",
+        join_url="",
+        emails=[],
+    )
+    later_call = row(2, status="upcoming", title="Noon call")
+    payload = {
+        **content([live_call, opaque_show, later_call]),
+        "live": True,
+        "next": live_call,
+        "next_hour_label": "Next 1h: booked at 11:00 AM",
+    }
+    h.set(payload)
+    assert int(cast("int", h.agenda.property("nextBookingIndex"))) == 1
+    # When the opaque non-Zoom show itself is live, no Join Zoom button is offered.
+    live_show = {**opaque_show, "status": "current"}
+    h.set(
+        {
+            **content([live_show, later_call]),
+            "live": True,
+            "next": live_show,
+            "next_hour_label": "Next 1h: booked at 12:00 PM",
+        }
+    )
+    assert bool(cast("bool", h.agenda.property("joinable"))) is False
+    assert int(cast("int", h.agenda.property("nextBookingIndex"))) == 1
+
+
 # ── Controller signals ───────────────────────────────────────────────────────────────────
 
 
