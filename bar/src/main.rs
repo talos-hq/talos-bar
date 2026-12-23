@@ -12,6 +12,7 @@ mod launch;
 mod layout;
 mod panel;
 mod protocol;
+mod remote;
 mod screen;
 mod searchd;
 mod shot;
