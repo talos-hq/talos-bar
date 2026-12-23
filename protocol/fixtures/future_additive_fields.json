@@ -1,0 +1,82 @@
+{
+  "protocol": "talos-bar-state/v1",
+  "schema_version": "1.2",
+  "version": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+  "generated_at": "2026-12-23T18:15:00Z",
+  "server_now_utc": "2026-12-23T18:15:00Z",
+  "ttl_seconds": 180,
+  "future_top_level_field": {
+    "experimental": true,
+    "count": 42
+  },
+  "actor": {
+    "role": "owner",
+    "slug": "zach-vorhies",
+    "display_name": "Zach Vorhies",
+    "tz": "America/Los_Angeles",
+    "accent_color": "#0069ff",
+    "avatar_url": "https://www.zachvorhies.com/avatar.png"
+  },
+  "capabilities": {
+    "agenda": true,
+    "alerts": true,
+    "live_support_sessions": true
+  },
+  "agenda": {
+    "source_status": "calendar_degraded",
+    "source_detail": "Google Calendar API timed out; showing bookings only",
+    "free_until_utc": null,
+    "events": [
+      {
+        "id": "booking:777",
+        "source": "booking",
+        "title": "Future Feature Session",
+        "start_utc": "2026-12-23T20:00:00Z",
+        "end_utc": "2026-12-23T21:00:00Z",
+        "all_day": false,
+        "meeting": true,
+        "opaque": true,
+        "location": "",
+        "url": "",
+        "link_kind": "",
+        "join_url": "",
+        "web_join_url": "",
+        "details": "",
+        "contacts": {
+          "emails": [],
+          "phones": [],
+          "telegram": "@future"
+        },
+        "badges": [
+          {
+            "text": "Crypto Confirmed",
+            "tone": "future_crypto_tone",
+            "color": "#9b59b6",
+            "extra_meta": 123
+          }
+        ],
+        "visit_status": "New",
+        "instructor_name": "Zach Vorhies",
+        "ai_summary": "Auto-generated brief"
+      }
+    ],
+    "tomorrow": [],
+    "future_agenda_hint": "ignored safely"
+  },
+  "alerts": [
+    {
+      "id": "future_alert",
+      "severity": "future_severity_level",
+      "label": "2 live clud.bot sessions",
+      "tooltip": "Additive future alert severity",
+      "action_url": "https://clud.bot/admin",
+      "sticky": false,
+      "future_badge_icon": "sparkle"
+    }
+  ],
+  "sections": {
+    "clud_live_sessions": {
+      "active_count": 2
+    }
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "protocol": "talos-bar-state/v1",
+  "schema_version": "1.0",
+  "version": "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff",
+  "generated_at": "2026-12-23T17:30:00Z",
+  "server_now_utc": "2026-12-23T17:30:00Z",
+  "ttl_seconds": 300,
+  "client_update": {
+    "min_client_version": "0.1.0",
+    "recommended_client_version": "0.1.0",
+    "update_required": false,
+    "reason": "",
+    "release_url": "https://github.com/talos-hq/talos-bar/releases/latest"
+  },
+  "actor": {
+    "role": "instructor",
+    "slug": "aaron-armstrong",
+    "display_name": "Aaron Armstrong",
+    "tz": "America/Los_Angeles",
+    "accent_color": "#7c3aed"
+  },
+  "preferences": {
+    "tz": "America/Los_Angeles",
+    "accent_color": "#7c3aed",
+    "theme_mode": "dark",
+    "clock_zones": ["America/New_York", "UTC"],
+    "agenda_rows": 12
+  },
+  "capabilities": {
+    "agenda": true,
+    "alerts": true,
+    "deadlines": false,
+    "tasks": false
+  },
+  "agenda": {
+    "source_status": "ok",
+    "source_detail": "",
+    "free_until_utc": "2026-12-23T19:00:00Z",
+    "events": [
+      {
+        "id": "booking:512",
+        "source": "booking",
+        "title": "AI Bootcamp with Aaron — Bob Chen",
+        "start_utc": "2026-12-23T19:00:00Z",
+        "end_utc": "2026-12-23T20:00:00Z",
+        "all_day": false,
+        "meeting": true,
+        "opaque": true,
+        "location": "https://us06web.zoom.us/j/98765432100?pwd=byo",
+        "url": "https://us06web.zoom.us/j/98765432100?pwd=byo",
+        "link_kind": "Zoom",
+        "join_url": "zoommtg://us06web.zoom.us/join?confno=98765432100&pwd=byo",
+        "web_join_url": "https://us06web.zoom.us/j/98765432100?pwd=byo",
+        "details": "Wants agentic workflow setup on macOS",
+        "contacts": {
+          "emails": ["bob@example.com"],
+          "phones": []
+        },
+        "badges": [
+          {
+            "text": "Reservation $Paid",
+            "tone": "paid",
+            "color": "#2ecc71",
+            "tooltip": "$100 platform reservation fee paid"
+          },
+          {
+            "text": "Direct $100 pending",
+            "tone": "unpaid",
+            "color": "#f5c518",
+            "tooltip": "Direct PayPal payment to Aaron not yet confirmed"
+          }
+        ],
+        "visit_status": "New",
+        "instructor_name": "Aaron Armstrong",
+        "booking_id": 512,
+        "session_block": null
+      }
+    ],
+    "tomorrow": []
+  },
+  "alerts": [],
+  "sections": {}
+}

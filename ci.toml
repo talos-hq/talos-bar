@@ -17,8 +17,12 @@ paths = ["searchd/**"]
 deps = []
 paths = ["popover/**"]
 
-[modules.bar]
+[modules.protocol]
 deps = []
+paths = ["protocol/**"]
+
+[modules.bar]
+deps = ["protocol"]
 paths = ["bar/**"]
 
 [modules.gate]
@@ -35,7 +39,7 @@ deps = []
 paths = ["pyproject.toml", "uv.lock"]
 
 [modules.python]
-deps = ["pyenv"]
+deps = ["pyenv", "protocol"]
 paths = ["src/**", "tests/**"]
 
 # Read by no lane: the Windows and macOS workflow, Nix packaging, docs, and two
@@ -80,6 +84,7 @@ tests = [
   "tests/test_glue.py",
   "tests/test_glue_alert.py",
   "tests/test_hover.py",
+  "tests/test_protocol_v1.py",
   "tests/test_search.py",
   "tests/test_tasks_board.py",
   "tests/test_tasks_failures.py",

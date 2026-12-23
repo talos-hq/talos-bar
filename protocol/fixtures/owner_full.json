@@ -1,0 +1,117 @@
+{
+  "protocol": "talos-bar-state/v1",
+  "schema_version": "1.0",
+  "version": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  "generated_at": "2026-12-23T17:00:00Z",
+  "server_now_utc": "2026-12-23T17:00:00Z",
+  "ttl_seconds": 300,
+  "client_update": {
+    "min_client_version": "0.1.0",
+    "recommended_client_version": "0.1.0",
+    "update_required": false,
+    "reason": "",
+    "release_url": "https://github.com/talos-hq/talos-bar/releases/latest"
+  },
+  "actor": {
+    "role": "owner",
+    "slug": "zach-vorhies",
+    "display_name": "Zach Vorhies",
+    "tz": "America/Los_Angeles",
+    "accent_color": "#0069ff"
+  },
+  "preferences": {
+    "tz": "America/Los_Angeles",
+    "accent_color": "#0069ff",
+    "theme_mode": "dark",
+    "clock_zones": ["America/New_York", "UTC"],
+    "agenda_rows": 12
+  },
+  "capabilities": {
+    "agenda": true,
+    "alerts": true,
+    "deadlines": false,
+    "tasks": false
+  },
+  "agenda": {
+    "source_status": "ok",
+    "source_detail": "",
+    "free_until_utc": "2026-12-23T18:00:00Z",
+    "events": [
+      {
+        "id": "booking:401",
+        "source": "merged",
+        "title": "AI Bootcamp — Alice Rivera",
+        "start_utc": "2026-12-23T18:00:00Z",
+        "end_utc": "2026-12-23T19:00:00Z",
+        "all_day": false,
+        "meeting": true,
+        "opaque": true,
+        "location": "https://us02web.zoom.us/j/81234567890?pwd=secret",
+        "url": "https://us02web.zoom.us/j/81234567890?pwd=secret",
+        "link_kind": "Zoom",
+        "join_url": "zoommtg://us02web.zoom.us/join?confno=81234567890&pwd=secret",
+        "web_join_url": "https://us02web.zoom.us/j/81234567890?pwd=secret",
+        "details": "Goal: local LLM coding pipeline",
+        "contacts": {
+          "emails": ["alice@example.com"],
+          "phones": []
+        },
+        "badges": [
+          {
+            "text": "$Paid",
+            "tone": "paid",
+            "color": "#2ecc71",
+            "tooltip": "PayPal capture succeeded ($200.00)"
+          },
+          {
+            "text": "Returning",
+            "tone": "info",
+            "color": "#3daee9",
+            "tooltip": "Prior confirmed sessions on record"
+          }
+        ],
+        "visit_status": "Returning",
+        "instructor_name": "Zach Vorhies",
+        "booking_id": 401,
+        "session_block": null
+      },
+      {
+        "id": "gcal:evt_dentist_99",
+        "source": "calendar",
+        "title": "Dentist Appointment",
+        "start_utc": "2026-12-23T21:00:00Z",
+        "end_utc": "2026-12-23T22:00:00Z",
+        "all_day": false,
+        "meeting": true,
+        "opaque": true,
+        "location": "123 Main St",
+        "url": "",
+        "link_kind": "",
+        "join_url": "",
+        "web_join_url": "",
+        "details": "",
+        "contacts": {
+          "emails": [],
+          "phones": []
+        },
+        "badges": [],
+        "visit_status": "",
+        "instructor_name": "",
+        "booking_id": null,
+        "session_block": null
+      }
+    ],
+    "tomorrow": []
+  },
+  "alerts": [
+    {
+      "id": "pending_refunds",
+      "severity": "warn",
+      "label": "1 refund pending",
+      "tooltip": "Review in /admin#refunds",
+      "action_url": "https://www.zachvorhies.com/admin#refunds",
+      "sticky": false
+    }
+  ],
+  "sections": {}
+}

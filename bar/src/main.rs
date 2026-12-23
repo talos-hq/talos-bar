@@ -11,6 +11,7 @@ mod feeds;
 mod launch;
 mod layout;
 mod panel;
+mod protocol;
 mod screen;
 mod searchd;
 mod shot;
