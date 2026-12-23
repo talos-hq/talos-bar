@@ -18,6 +18,7 @@ mod searchd;
 mod shot;
 mod theme;
 mod tray;
+mod updater;
 mod view;
 
 use kernal_api::gfx::{self, DockAlign, DockLength, Edge, Monitor, Placement, Support, Theme, WindowOptions};
