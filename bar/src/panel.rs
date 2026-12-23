@@ -407,8 +407,126 @@ pub struct Agenda {
     pub error: String,
 }
 
+pub fn agenda_from_v1(state: &crate::protocol::RemoteState, now: chrono::DateTime<chrono::Utc>) -> Agenda {
+    let tz: chrono_tz::Tz = state.actor.tz.parse().unwrap_or(chrono_tz::America::Los_Angeles);
+    let local_now = now.with_timezone(&tz);
+    let date_label = local_now.format("%A, %b %-d").to_string();
+    let hm = |dt: chrono::DateTime<chrono_tz::Tz>| {
+        dt.format("%I:%M %p").to_string().trim_start_matches('0').to_owned()
+    };
+    let project = |item: &crate::protocol::AgendaItem, is_tomorrow: bool| -> Meeting {
+        let start_dt = chrono::DateTime::parse_from_rfc3339(&item.start_utc)
+            .map_or(now, |d| d.with_timezone(&chrono::Utc));
+        let end_dt = chrono::DateTime::parse_from_rfc3339(&item.end_utc)
+            .map_or(start_dt, |d| d.with_timezone(&chrono::Utc));
+        let (status, time) = if item.all_day {
+            ("all-day".to_owned(), "All day".to_owned())
+        } else {
+            let st = if end_dt <= now {
+                "past"
+            } else if start_dt <= now && now < end_dt {
+                "current"
+            } else {
+                "upcoming"
+            };
+            let t = format!("{} - {}", hm(start_dt.with_timezone(&tz)), hm(end_dt.with_timezone(&tz)));
+            (st.to_owned(), t)
+        };
+        let pay_badges: Vec<&crate::protocol::Badge> =
+            item.badges.iter().filter(|b| b.text != item.visit_status).collect();
+        let payment_label = pay_badges.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(" · ");
+        let payment_state = if pay_badges.iter().any(|b| matches!(b.normalized_tone(), "unpaid" | "error")) {
+            "unpaid"
+        } else if pay_badges.iter().any(|b| b.normalized_tone() == "paid") {
+            "paid"
+        } else if !pay_badges.is_empty() {
+            "other"
+        } else {
+            ""
+        };
+        #[allow(clippy::cast_precision_loss, reason = "epoch seconds")]
+        let (start, end) = (start_dt.timestamp() as f64, end_dt.timestamp() as f64);
+        Meeting {
+            title: item.title.clone(),
+            time,
+            start,
+            end,
+            all_day: item.all_day,
+            status,
+            meeting: item.meeting,
+            location: item.location.clone(),
+            url: if item.url.is_empty() { item.web_join_url.clone() } else { item.url.clone() },
+            link_kind: item.link_kind.clone(),
+            join_url: item.join_url.clone(),
+            details: item.details.clone(),
+            emails: item.contacts.emails.clone(),
+            phones: item.contacts.phones.clone(),
+            tomorrow: is_tomorrow,
+            payment_label,
+            payment_state: payment_state.to_owned(),
+            visit_status: item.visit_status.clone(),
+        }
+    };
+    let mut events = Vec::new();
+    let mut done = Vec::new();
+    for item in &state.agenda.events {
+        let row = project(item, false);
+        if row.status == "past" {
+            done.push(row);
+        } else {
+            events.push(row);
+        }
+    }
+    let tomorrow: Vec<Meeting> = state.agenda.tomorrow.iter().map(|i| project(i, true)).collect();
+    let current = events.iter().find(|r| r.meeting && !r.all_day && r.status == "current").cloned();
+    let upcoming: Vec<&Meeting> =
+        events.iter().filter(|r| r.meeting && !r.all_day && r.status == "upcoming").collect();
+    let live = current.is_some();
+    let next = current.clone().or_else(|| upcoming.first().copied().cloned());
+    let following = current.as_ref().and_then(|cur| {
+        upcoming.iter().find(|r| r.start <= cur.end + 3600.0).copied().cloned()
+    });
+    let mut countdown = String::new();
+    let mut free_label = String::new();
+    let mut next_hour_label = String::new();
+    #[allow(clippy::cast_precision_loss, reason = "epoch seconds")]
+    let now_s = now.timestamp() as f64;
+    if live {
+        next_hour_label = if let Some(f) = &following {
+            let f_dt = chrono::DateTime::<chrono::Utc>::from_timestamp(f.start as i64, 0)
+                .unwrap_or(now)
+                .with_timezone(&tz);
+            format!("Next 1h: booked at {}", hm(f_dt))
+        } else {
+            "Next 1h: free".to_owned()
+        };
+    } else if let Some(n) = &next {
+        let gap = (n.start - now_s).max(0.0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "non-negative mins")]
+        let mins = (gap / 60.0).round() as u64;
+        countdown = if mins < 60 { format!("in {mins} min") } else { format!("in {}h {:02}m", mins / 60, mins % 60) };
+        if gap >= 3600.0 {
+            free_label = "Nothing scheduled for 1 hour".to_owned();
+        }
+    } else {
+        free_label = "Nothing scheduled for the rest of the day".to_owned();
+    }
+    let next_label = next.as_ref().map_or_else(String::new, |n| n.title.clone());
+    let error = if state.agenda.source_status == "offline" {
+        state.agenda.source_detail.clone()
+    } else {
+        String::new()
+    };
+    Agenda { date: date_label, events, done, tomorrow, next, live, following, next_label, countdown, next_hour_label, free_label, error }
+}
+
 pub fn parse_agenda(raw: &str) -> Result<Agenda, String> {
     let raw = if raw.trim().is_empty() { "{}" } else { raw };
+    if raw.contains("\"talos-bar-state/v1\"")
+        && let Ok(v1) = crate::protocol::parse_state(raw)
+    {
+        return Ok(agenda_from_v1(&v1, chrono::Utc::now()));
+    }
     serde_json::from_str(raw).map_err(|err| format!("calendar_agenda output: {err}"))
 }
 
@@ -1047,5 +1165,24 @@ mod tests {
         assert!(change_line(file, &wrong_state, &Change::Remove).is_err());
         assert_eq!(one_line(" x\ny "), Some("x y".into()));
         assert_eq!(one_line(" \n"), None);
+    }
+
+    #[test]
+    fn agenda_from_v1_projects_split_billing_and_countdowns() {
+        let raw = include_str!("../../protocol/fixtures/instructor_aaron_split_billing.json");
+        let state = crate::protocol::parse_state(raw).expect("parse v1");
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-23T18:30:00Z")
+            .expect("now")
+            .with_timezone(&chrono::Utc);
+        let agenda = agenda_from_v1(&state, now);
+        assert!(!agenda.live);
+        assert_eq!(agenda.countdown, "in 30 min");
+        let nxt = agenda.next.expect("next meeting");
+        assert_eq!(nxt.title, "AI Bootcamp with Aaron — Bob Chen");
+        assert!(nxt.join_url.starts_with("zoommtg://"));
+        assert!(nxt.payment_label.contains("Reservation $Paid"));
+        assert_eq!(nxt.payment_state, "unpaid");
+        // parse_agenda auto-detects v1 payloads too.
+        assert!(parse_agenda(raw).is_ok());
     }
 }

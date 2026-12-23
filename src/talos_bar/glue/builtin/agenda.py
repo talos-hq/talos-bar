@@ -19,12 +19,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import TypedDict, cast
 
-from talos_bar import booking_payments
+from talos_bar import booking_payments, remote_config, remote_state
 from talos_bar.glue import Context, Output, action, every, item, poke, popup, run, run_script
 
 CMD = os.environ.get("TALOS_BAR_AGENDA_CMD", "")
-# calendar_agenda.SOURCE, without importing the script just to decide.
-ENABLED = bool(CMD) or (Path.home() / ".local/share/calendar-sync/google.ics").exists()
+# Enable whenever remote v1 state is configured (zero local google.ics needed!) OR legacy iCal exists.
+REMOTE_MODE = not CMD and remote_config.read_remote_config().configured
+ENABLED = bool(CMD) or REMOTE_MODE or (Path.home() / ".local/share/calendar-sync/google.ics").exists()
 
 
 class Row(TypedDict):
@@ -60,7 +61,10 @@ OFFLINE_COLOR = "#8a8a8a"
 
 
 def payments_offline() -> str:
-    """Why the booking payments feed is offline ("no key", ...), or "" when it is fine."""
+    """Why the booking/remote feed is offline ("no key", ...), or "" when it is fine."""
+    if REMOTE_MODE:
+        state, reason = remote_state.status()
+        return reason if state == "offline" else ""
     state, reason = booking_payments.status()
     return reason if state == "offline" else ""
 
@@ -120,8 +124,31 @@ def _zoom_app_installed() -> bool:
 
 
 def _fetch(ctx: Context) -> Agenda:
-    raw = run([CMD], timeout=25) if CMD else run_script("calendar_agenda")
-    agenda = cast("Agenda", json.loads(raw or "{}"))
+    if REMOTE_MODE:
+        st = remote_state.current_state()
+        if st is not None:
+            agenda = cast("Agenda", remote_state.project_agenda(st))
+        else:
+            agenda = cast(
+                "Agenda",
+                {
+                    "date": "",
+                    "events": [],
+                    "done": [],
+                    "tomorrow": [],
+                    "next": None,
+                    "live": False,
+                    "following": None,
+                    "next_label": "",
+                    "countdown": "",
+                    "next_hour_label": "",
+                    "free_label": "Connecting to remote state…",
+                    "error": "",
+                },
+            )
+    else:
+        raw = run([CMD], timeout=25) if CMD else run_script("calendar_agenda")
+        agenda = cast("Agenda", json.loads(raw or "{}"))
     zoom_app = ctx.cache.get("zoom_app")
     if not isinstance(zoom_app, bool):
         zoom_app = ctx.cache["zoom_app"] = _zoom_app_installed()
@@ -161,8 +188,11 @@ def bar_text(a: Agenda) -> str:
 
 
 if ENABLED:
-    # A new bookings snapshot is in the cache: rerun the agenda now.
-    booking_payments.ensure_started("agenda", lambda _snapshot: poke("agenda"))
+    if REMOTE_MODE:
+        remote_state.ensure_started("agenda", lambda _state: poke("agenda"))
+    else:
+        # A new bookings snapshot is in the cache: rerun the agenda now.
+        booking_payments.ensure_started("agenda", lambda _snapshot: poke("agenda"))
 
     @item("agenda", label="Calendar", order=10)
     @every(seconds=30)
