@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.zachvorhies.com/api/bar/v1/schema",
+  "title": "Talos Bar Unified Remote State v1",
+  "description": "Canonical server-normalized state payload served to Talos Bar clients over GET /api/bar/v1/state and SSE GET /api/bar/v1/stream. Clients must ignore unknown additive properties for forward compatibility.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "protocol",
+    "schema_version",
+    "version",
+    "generated_at",
+    "server_now_utc",
+    "ttl_seconds",
+    "actor",
+    "capabilities",
+    "agenda",
+    "alerts"
+  ],
+  "properties": {
+    "protocol": {
+      "type": "string",
+      "const": "talos-bar-state/v1"
+    },
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "server_now_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ttl_seconds": {
+      "type": "integer",
+      "minimum": 15,
+      "maximum": 86400
+    },
+    "client_update": {
+      "type": ["object", "null"],
+      "additionalProperties": true,
+      "required": ["min_client_version", "recommended_client_version", "update_required"],
+      "properties": {
+        "min_client_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "recommended_client_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "update_required": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "release_url": {
+          "type": "string"
+        }
+      }
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["role", "slug", "display_name", "tz", "accent_color"],
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["owner", "instructor"]
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tz": {
+          "type": "string",
+          "minLength": 1
+        },
+        "accent_color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        }
+      }
+    },
+    "preferences": {
+      "type": ["object", "null"],
+      "additionalProperties": true,
+      "properties": {
+        "tz": {
+          "type": "string"
+        },
+        "accent_color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "theme_mode": {
+          "type": "string"
+        },
+        "clock_zones": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "agenda_rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["agenda", "alerts"],
+      "properties": {
+        "agenda": { "type": "boolean" },
+        "alerts": { "type": "boolean" },
+        "deadlines": { "type": "boolean" },
+        "tasks": { "type": "boolean" }
+      }
+    },
+    "agenda": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["source_status", "events", "tomorrow"],
+      "properties": {
+        "source_status": {
+          "type": "string",
+          "enum": ["ok", "calendar_degraded", "offline"]
+        },
+        "source_detail": {
+          "type": "string"
+        },
+        "free_until_utc": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        },
+        "events": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/agenda_item" }
+        },
+        "tomorrow": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/agenda_item" }
+        }
+      }
+    },
+    "alerts": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/alert_item" }
+    },
+    "sections": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "badge": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["text", "tone"],
+      "properties": {
+        "text": { "type": "string", "minLength": 1 },
+        "tone": { "type": "string", "minLength": 1 },
+        "color": { "type": "string" },
+        "tooltip": { "type": "string" }
+      }
+    },
+    "contacts": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["emails", "phones"],
+      "properties": {
+        "emails": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "phones": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "agenda_item": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "id",
+        "source",
+        "title",
+        "start_utc",
+        "end_utc",
+        "all_day",
+        "meeting",
+        "opaque",
+        "location",
+        "url",
+        "link_kind",
+        "join_url",
+        "web_join_url",
+        "details",
+        "contacts",
+        "badges",
+        "visit_status",
+        "instructor_name"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "source": { "type": "string", "enum": ["booking", "calendar", "merged"] },
+        "title": { "type": "string", "minLength": 1 },
+        "start_utc": { "type": "string", "format": "date-time" },
+        "end_utc": { "type": "string", "format": "date-time" },
+        "all_day": { "type": "boolean" },
+        "meeting": { "type": "boolean" },
+        "opaque": { "type": "boolean" },
+        "location": { "type": "string" },
+        "url": { "type": "string" },
+        "link_kind": { "type": "string" },
+        "join_url": { "type": "string" },
+        "web_join_url": { "type": "string" },
+        "details": { "type": "string" },
+        "contacts": { "$ref": "#/$defs/contacts" },
+        "badges": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/badge" }
+        },
+        "visit_status": { "type": "string" },
+        "instructor_name": { "type": "string" },
+        "booking_id": { "type": ["integer", "null"] },
+        "session_block": {
+          "type": ["object", "null"],
+          "additionalProperties": true
+        }
+      }
+    },
+    "alert_item": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "severity", "label"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "severity": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "tooltip": { "type": "string" },
+        "action_url": { "type": "string" },
+        "sticky": { "type": "boolean" }
+      }
+    }
+  }
+}

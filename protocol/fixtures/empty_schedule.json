@@ -1,0 +1,27 @@
+{
+  "protocol": "talos-bar-state/v1",
+  "schema_version": "1.0",
+  "version": "0000000000000000000000000000000000000000000000000000000000000001",
+  "generated_at": "2026-12-23T18:00:00Z",
+  "server_now_utc": "2026-12-23T18:00:00Z",
+  "ttl_seconds": 300,
+  "actor": {
+    "role": "instructor",
+    "slug": "aaron-armstrong",
+    "display_name": "Aaron Armstrong",
+    "tz": "America/Los_Angeles",
+    "accent_color": "#7c3aed"
+  },
+  "capabilities": {
+    "agenda": true,
+    "alerts": true
+  },
+  "agenda": {
+    "source_status": "ok",
+    "source_detail": "",
+    "free_until_utc": null,
+    "events": [],
+    "tomorrow": []
+  },
+  "alerts": []
+}

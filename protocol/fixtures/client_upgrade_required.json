@@ -1,0 +1,43 @@
+{
+  "protocol": "talos-bar-state/v1",
+  "schema_version": "2.0",
+  "version": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+  "generated_at": "2026-12-23T18:30:00Z",
+  "server_now_utc": "2026-12-23T18:30:00Z",
+  "ttl_seconds": 300,
+  "client_update": {
+    "min_client_version": "0.5.0",
+    "recommended_client_version": "0.5.2",
+    "update_required": true,
+    "reason": "Server upgraded to schema 2.0 with new interactive payment actions. Click Update to install Talos Bar 0.5.2 (your settings are preserved).",
+    "release_url": "https://github.com/talos-hq/talos-bar/releases/tag/v0.5.2"
+  },
+  "actor": {
+    "role": "instructor",
+    "slug": "aaron-armstrong",
+    "display_name": "Aaron Armstrong",
+    "tz": "America/Los_Angeles",
+    "accent_color": "#7c3aed"
+  },
+  "capabilities": {
+    "agenda": true,
+    "alerts": true
+  },
+  "agenda": {
+    "source_status": "ok",
+    "source_detail": "",
+    "free_until_utc": null,
+    "events": [],
+    "tomorrow": []
+  },
+  "alerts": [
+    {
+      "id": "schema_upgrade_required",
+      "severity": "critical",
+      "label": "Update Talos Bar (v0.5.2)",
+      "tooltip": "Server schema requires Talos Bar >= 0.5.0",
+      "action_url": "https://github.com/talos-hq/talos-bar/releases/tag/v0.5.2",
+      "sticky": true
+    }
+  ]
+}
