@@ -169,6 +169,13 @@ pub struct Theme {
     pub panel: Option<String>,
 }
 
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Remote {
+    pub url: Option<String>,
+    pub key_file: Option<String>,
+}
+
 #[derive(Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -176,6 +183,7 @@ pub struct Config {
     pub bar: Bar,
     pub panels: Panels,
     pub theme: Theme,
+    pub remote: Remote,
 }
 
 pub fn parse(text: &str) -> Result<Config, String> {
@@ -247,6 +255,13 @@ mod tests {
         assert_eq!(config.panels.agenda_rows, 3);
         assert_eq!(config.panels.refresh_secs, 60);
         assert!((config.panels.max_height - 520.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn remote_table_is_read() {
+        let config = parse("[remote]\nurl = \"https://www.zachvorhies.com/api/bar/v1\"\n").expect("parse");
+        assert_eq!(config.remote.url.as_deref(), Some("https://www.zachvorhies.com/api/bar/v1"));
+        assert_eq!(config.remote.key_file, None);
     }
 
     #[test]
