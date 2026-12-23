@@ -16,6 +16,31 @@ ColumnLayout {
         font.bold: true
     }
 
+    ColumnLayout {
+        visible: Boolean(root.content.update_warning)
+        Layout.fillWidth: true
+        spacing: 4
+        Label {
+            text: root.content.update_reason || "Server schema updated — newer Talos Bar binary required."
+            textFormat: Text.PlainText
+            color: "#f59e0b"
+            font.bold: true
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+        Label {
+            text: root.content.update_hint || "Your settings and API key will be preserved."
+            textFormat: Text.PlainText
+            color: Theme.muted
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+        Button {
+            text: root.content.update_label || "Update Talos Bar"
+            onClicked: bar.action("settings", "open_update", "")
+        }
+    }
+
     Label {
         text: root.content.status_text || ""
         textFormat: Text.PlainText

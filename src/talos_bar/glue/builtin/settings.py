@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import json
+import sys
+from pathlib import Path
 from typing import TypedDict, cast
 
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 
+from talos_bar import remote_state, updater
 from talos_bar.glue import Context, Output, action, every, item, poke, popup
 from talos_bar.remote_config import (
     RemoteConfigError,
@@ -25,12 +29,30 @@ class SettingsPopup(TypedDict):
     key_source: str
     error: str
     notice: str
+    update_warning: bool
+    update_label: str
+    update_reason: str
+    update_hint: str
+    update_url: str
 
 
 @item("settings", label="Settings", order=90)
 @every(seconds=30)
 def refresh(ctx: Context) -> Output:
     status = read_remote_config()
+    banner = updater.evaluate_update(
+        remote_state.current_state(),
+        http_426=remote_state.get_client().upgrade_required_http(),
+        binary_path=Path(sys.argv[0]),
+    )
+    if banner.show_warning:
+        return {
+            "text": banner.chip_label or "Update Talos Bar",
+            "dot": "#e74c3c",
+            "badge": "Update",
+            "badge_color": "#e74c3c",
+            "tooltip": f"{banner.reason} {banner.upgrade_hint}".strip(),
+        }
     if status.error:
         return {
             "text": "Settings",
@@ -53,6 +75,11 @@ def refresh(ctx: Context) -> Output:
 @popup("settings")
 def show(ctx: Context) -> SettingsPopup:
     status = read_remote_config()
+    banner = updater.evaluate_update(
+        remote_state.current_state(),
+        http_426=remote_state.get_client().upgrade_required_http(),
+        binary_path=Path(sys.argv[0]),
+    )
     masked = mask_connection_url(status.url, status.api_key) if status.configured else ""
     if status.error:
         status_text = "Permission / config error"
@@ -69,6 +96,11 @@ def show(ctx: Context) -> SettingsPopup:
         "key_source": status.key_source,
         "error": status.error,
         "notice": notice if isinstance(notice, str) else "",
+        "update_warning": banner.show_warning,
+        "update_label": banner.chip_label or "Update Talos Bar",
+        "update_reason": banner.reason,
+        "update_hint": banner.upgrade_hint,
+        "update_url": banner.release_url,
     }
 
 
@@ -104,4 +136,17 @@ def export_url(ctx: Context, _payload: str) -> None:
     ctx.cache["settings_notice"] = (
         "Connection URL copied to clipboard (contains secret key) — paste into Settings on another computer."
     )
+    poke("settings")
+
+
+@action("settings", "open_update")
+def open_update(ctx: Context, _payload: str) -> None:
+    banner = updater.evaluate_update(
+        remote_state.current_state(),
+        http_426=remote_state.get_client().upgrade_required_http(),
+        binary_path=Path(sys.argv[0]),
+    )
+    if updater.is_allowlisted_release_url(banner.release_url):
+        QDesktopServices.openUrl(QUrl(banner.release_url))
+    ctx.cache["settings_notice"] = banner.upgrade_hint
     poke("settings")

@@ -93,6 +93,7 @@ tests = [
   "tests/test_tasks_focus.py",
   "tests/test_tasks_md.py",
   "tests/test_tasks_saves.py",
+  "tests/test_updater.py",
 ]
 run = ["bosn", "run", "--task", "python"]
 
