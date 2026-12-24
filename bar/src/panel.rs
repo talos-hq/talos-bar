@@ -407,6 +407,18 @@ pub struct Agenda {
     pub error: String,
 }
 
+fn item_belongs_to_actor(item: &crate::protocol::AgendaItem, actor: &crate::protocol::Actor) -> bool {
+    let item_instructor = item.instructor_name.trim();
+    if item_instructor.is_empty() {
+        return true;
+    }
+    let actor_name = actor.display_name.trim();
+    if actor_name.is_empty() {
+        return true;
+    }
+    item_instructor.eq_ignore_ascii_case(actor_name)
+}
+
 pub fn agenda_from_v1(state: &crate::protocol::RemoteState, now: chrono::DateTime<chrono::Utc>) -> Agenda {
     let tz: chrono_tz::Tz = state.actor.tz.parse().unwrap_or(chrono_tz::America::Los_Angeles);
     let local_now = now.with_timezone(&tz);
@@ -470,6 +482,9 @@ pub fn agenda_from_v1(state: &crate::protocol::RemoteState, now: chrono::DateTim
     let mut events = Vec::new();
     let mut done = Vec::new();
     for item in &state.agenda.events {
+        if !item_belongs_to_actor(item, &state.actor) {
+            continue;
+        }
         let row = project(item, false);
         if row.status == "past" {
             done.push(row);
@@ -477,7 +492,13 @@ pub fn agenda_from_v1(state: &crate::protocol::RemoteState, now: chrono::DateTim
             events.push(row);
         }
     }
-    let tomorrow: Vec<Meeting> = state.agenda.tomorrow.iter().map(|i| project(i, true)).collect();
+    let tomorrow: Vec<Meeting> = state
+        .agenda
+        .tomorrow
+        .iter()
+        .filter(|i| item_belongs_to_actor(i, &state.actor))
+        .map(|i| project(i, true))
+        .collect();
     let current = events.iter().find(|r| r.meeting && !r.all_day && r.status == "current").cloned();
     let upcoming: Vec<&Meeting> =
         events.iter().filter(|r| r.meeting && !r.all_day && r.status == "upcoming").collect();
@@ -1184,5 +1205,158 @@ mod tests {
         assert_eq!(nxt.payment_state, "unpaid");
         // parse_agenda auto-detects v1 payloads too.
         assert!(parse_agenda(raw).is_ok());
+    }
+
+    fn make_v1_item(
+        id: &str,
+        title: &str,
+        start_utc: &str,
+        end_utc: &str,
+        instructor_name: &str,
+        source: &str,
+    ) -> crate::protocol::AgendaItem {
+        crate::protocol::AgendaItem {
+            id: id.into(),
+            source: source.into(),
+            title: title.into(),
+            start_utc: start_utc.into(),
+            end_utc: end_utc.into(),
+            all_day: false,
+            meeting: true,
+            opaque: true,
+            instructor_name: instructor_name.into(),
+            ..crate::protocol::AgendaItem::default()
+        }
+    }
+
+    #[test]
+    fn agenda_from_v1_owner_drops_leaked_instructor_items() {
+        let raw = include_str!("../../protocol/fixtures/owner_full.json");
+        let mut state = crate::protocol::parse_state(raw).expect("parse v1");
+        // Inject an earlier leaked Aaron booking that would otherwise hijack `next`.
+        state.agenda.events.insert(
+            0,
+            make_v1_item(
+                "booking:999",
+                "AI Bootcamp with Aaron — Leaked Client",
+                "2026-12-23T17:30:00Z",
+                "2026-12-23T18:00:00Z",
+                "Aaron Armstrong",
+                "booking",
+            ),
+        );
+        state.agenda.tomorrow = vec![
+            make_v1_item(
+                "booking:1001",
+                "AI Bootcamp with Aaron — Tomorrow Leak",
+                "2026-12-24T17:00:00Z",
+                "2026-12-24T18:00:00Z",
+                "Aaron Armstrong",
+                "booking",
+            ),
+            make_v1_item(
+                "booking:1002",
+                "AI Bootcamp — Zach Tomorrow",
+                "2026-12-24T19:00:00Z",
+                "2026-12-24T20:00:00Z",
+                "Zach Vorhies",
+                "booking",
+            ),
+            make_v1_item(
+                "gcal:tom_1",
+                "Personal Errand",
+                "2026-12-24T21:00:00Z",
+                "2026-12-24T22:00:00Z",
+                "",
+                "calendar",
+            ),
+        ];
+
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-23T17:15:00Z")
+            .expect("now")
+            .with_timezone(&chrono::Utc);
+        let agenda = agenda_from_v1(&state, now);
+
+        let event_titles: Vec<&str> = agenda.events.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(event_titles, ["AI Bootcamp — Alice Rivera", "Dentist Appointment"]);
+        assert!(agenda.done.is_empty());
+        let tomorrow_titles: Vec<&str> = agenda.tomorrow.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(tomorrow_titles, ["AI Bootcamp — Zach Tomorrow", "Personal Errand"]);
+        let nxt = agenda.next.expect("next meeting");
+        assert_eq!(nxt.title, "AI Bootcamp — Alice Rivera");
+        assert_eq!(agenda.countdown, "in 45 min");
+    }
+
+    #[test]
+    fn agenda_from_v1_instructor_drops_leaked_owner_and_other_instructor_items() {
+        let raw = include_str!("../../protocol/fixtures/instructor_aaron_split_billing.json");
+        let mut state = crate::protocol::parse_state(raw).expect("parse v1");
+        state.agenda.events.insert(
+            0,
+            make_v1_item(
+                "booking:801",
+                "AI Bootcamp — Leaked Zach Client",
+                "2026-12-23T18:45:00Z",
+                "2026-12-23T19:00:00Z",
+                "Zach Vorhies",
+                "booking",
+            ),
+        );
+        state.agenda.events.push(make_v1_item(
+            "booking:802",
+            "AI Bootcamp — Leaked Jane Client",
+            "2026-12-23T20:00:00Z",
+            "2026-12-23T21:00:00Z",
+            "Jane Doe",
+            "booking",
+        ));
+        state.agenda.events.push(make_v1_item(
+            "gcal:aaron_personal",
+            "Aaron Personal Block",
+            "2026-12-23T21:00:00Z",
+            "2026-12-23T22:00:00Z",
+            "",
+            "calendar",
+        ));
+        state.agenda.tomorrow = vec![
+            make_v1_item(
+                "booking:803",
+                "Leaked Zach Tomorrow",
+                "2026-12-24T17:00:00Z",
+                "2026-12-24T18:00:00Z",
+                "Zach Vorhies",
+                "booking",
+            ),
+            make_v1_item(
+                "booking:804",
+                "Leaked Jane Tomorrow",
+                "2026-12-24T18:00:00Z",
+                "2026-12-24T19:00:00Z",
+                "Jane Doe",
+                "booking",
+            ),
+            make_v1_item(
+                "booking:805",
+                "Aaron Tomorrow Session",
+                "2026-12-24T19:00:00Z",
+                "2026-12-24T20:00:00Z",
+                " aaron armstrong ",
+                "booking",
+            ),
+        ];
+
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-23T18:30:00Z")
+            .expect("now")
+            .with_timezone(&chrono::Utc);
+        let agenda = agenda_from_v1(&state, now);
+
+        let event_titles: Vec<&str> = agenda.events.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(event_titles, ["AI Bootcamp with Aaron — Bob Chen", "Aaron Personal Block"]);
+        assert!(agenda.done.is_empty());
+        let tomorrow_titles: Vec<&str> = agenda.tomorrow.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(tomorrow_titles, ["Aaron Tomorrow Session"]);
+        let nxt = agenda.next.expect("next meeting");
+        assert_eq!(nxt.title, "AI Bootcamp with Aaron — Bob Chen");
+        assert_eq!(agenda.countdown, "in 30 min");
     }
 }

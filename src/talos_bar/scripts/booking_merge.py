@@ -42,6 +42,12 @@ class Booking:
     visit_status: str = ""
     zoom_join_url: str = ""
     client_details: str = ""
+    instructor_id: int | None = None
+    instructor_name: str = ""
+
+
+def _optional_int(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _epoch(value: object) -> float | None:
@@ -100,6 +106,8 @@ def parse_bookings(snapshot: object) -> list[Booking]:
         if raw.get("payment_scope") == "reservation":
             label = "Reservation " + (state if state in ("paid", "unpaid") else label)
         visit = str(raw.get("visit_status") or "")
+        raw_inst_name = raw.get("instructor_name")
+        instructor_name = raw_inst_name.strip() if isinstance(raw_inst_name, str) else ""
         out.append(
             Booking(
                 id=str(raw.get("id") or ""),
@@ -114,8 +122,25 @@ def parse_bookings(snapshot: object) -> list[Booking]:
                 zoom_join_url=str(raw.get("zoom_join_url") or ""),
                 client_details=str(raw.get("client_details") or ""),
                 visit_status=visit if visit in ("New", "Returning") else "",
+                instructor_id=_optional_int(raw.get("instructor_id")),
+                instructor_name=instructor_name,
             )
         )
+    actor = snapshot.get("actor")  # pyright: ignore[reportUnknownMemberType]
+    if isinstance(actor, dict):
+        role = str(actor.get("role") or "").strip().lower()  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        if role == "owner":
+            return [b for b in out if b.instructor_id is None]
+        if role == "instructor":
+            actor_inst_id = _optional_int(actor.get("instructor_id"))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+            if actor_inst_id is None:
+                return []
+            return [b for b in out if b.instructor_id == actor_inst_id]
+    else:
+        has_owner = any(b.instructor_id is None for b in out)
+        has_instructor = any(b.instructor_id is not None for b in out)
+        if has_owner and has_instructor:
+            return [b for b in out if b.instructor_id is None]
     return out
 
 

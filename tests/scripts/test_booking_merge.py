@@ -200,3 +200,73 @@ def test_owner_booking_zoom_join_url_populates_before_calendar_sync() -> None:
     assert row.meeting is True
     assert row.url == url
     assert row.join_url == "zoommtg://zoom.us/join?action=join&confno=89228394592"
+
+
+def test_parse_bookings_owner_actor_drops_instructor_bookings() -> None:
+    snapshot: dict[str, object] = {
+        "actor": {"role": "owner", "instructor_id": None},
+        "bookings": [
+            booking(id="zach1", name="Alice", instructor_id=None, instructor_name="Zach Vorhies"),
+            booking(id="aaron1", name="Bob", instructor_id=1, instructor_name="Aaron Armstrong"),
+        ],
+    }
+    got = parse_bookings(snapshot)
+    assert [b.id for b in got] == ["zach1"]
+    assert got[0].instructor_id is None
+    assert got[0].instructor_name == "Zach Vorhies"
+    feed = agenda_with_bookings([], got, datetime(2026, 10, 22, 18, 0, tzinfo=UTC))
+    assert [row.title for row in feed.events] == ["Consultation: Alice"]
+
+
+def test_parse_bookings_legacy_mixed_snapshot_drops_instructor_bookings() -> None:
+    snapshot: dict[str, object] = {
+        "bookings": [
+            booking(id="zach1", name="Alice", instructor_id=None, instructor_name="Zach Vorhies"),
+            booking(id="aaron1", name="Bob", instructor_id=1, instructor_name="Aaron Armstrong"),
+        ],
+    }
+    got = parse_bookings(snapshot)
+    assert [b.id for b in got] == ["zach1"]
+
+
+def test_parse_bookings_instructor_actor_keeps_only_matching_instructor() -> None:
+    snapshot: dict[str, object] = {
+        "actor": {"role": "instructor", "instructor_id": 1},
+        "bookings": [
+            booking(id="aaron1", name="Bob", instructor_id=1, instructor_name=" Aaron Armstrong "),
+            booking(id="zach1", name="Alice", instructor_id=None, instructor_name="Zach Vorhies"),
+            booking(id="other2", name="Carol", instructor_id=2, instructor_name="Jane Doe"),
+            booking(id="bool_id", name="Dan", instructor_id=True, instructor_name="Bad"),
+        ],
+    }
+    got = parse_bookings(snapshot)
+    assert [b.id for b in got] == ["aaron1"]
+    assert got[0].instructor_id == 1
+    assert got[0].instructor_name == "Aaron Armstrong"
+
+    # Fail closed if instructor actor lacks a valid integer instructor_id.
+    for bad_id in (None, "1", True):
+        bad_snap: dict[str, object] = {
+            "actor": {"role": "instructor", "instructor_id": bad_id},
+            "bookings": [booking(id="aaron1", instructor_id=1)],
+        }
+        assert parse_bookings(bad_snap) == []
+
+
+def test_parse_bookings_legacy_single_instructor_snapshot_keeps_all() -> None:
+    snapshot: dict[str, object] = {
+        "bookings": [
+            booking(id="aaron1", name="Bob", instructor_id=1, instructor_name="Aaron Armstrong"),
+            booking(
+                id="aaron2",
+                name="Eve",
+                start_utc="2026-10-22T21:00:00Z",
+                end_utc="2026-10-22T22:00:00Z",
+                instructor_id=1,
+                instructor_name="Aaron Armstrong",
+            ),
+        ],
+    }
+    got = parse_bookings(snapshot)
+    assert [b.id for b in got] == ["aaron1", "aaron2"]
+    assert all(b.instructor_id == 1 for b in got)
