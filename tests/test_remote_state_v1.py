@@ -183,3 +183,176 @@ def test_offline_401_keeps_cached_state_and_reports_unauthorized(tmp_path: Path)
     finally:
         server.shutdown()
         server.server_close()
+
+
+def _make_v1_item(
+    *,
+    item_id: str,
+    title: str,
+    start_utc: str,
+    end_utc: str,
+    instructor_name: str,
+    source: str = "booking",
+) -> dict[str, object]:
+    return {
+        "id": item_id,
+        "source": source,
+        "title": title,
+        "start_utc": start_utc,
+        "end_utc": end_utc,
+        "all_day": False,
+        "meeting": True,
+        "opaque": True,
+        "location": "",
+        "url": "",
+        "link_kind": "Zoom" if source != "calendar" else "",
+        "join_url": "",
+        "web_join_url": "",
+        "details": "",
+        "contacts": {"emails": [], "phones": []},
+        "badges": [],
+        "visit_status": "",
+        "instructor_name": instructor_name,
+        "booking_id": None if source == "calendar" else 900,
+        "session_block": None,
+    }
+
+
+def test_project_agenda_owner_drops_leaked_instructor_items() -> None:
+    raw = cast(
+        "dict[str, object]",
+        json.loads((FIXTURES_DIR / "owner_full.json").read_text(encoding="utf-8")),
+    )
+    agenda_doc = cast("dict[str, object]", raw["agenda"])
+    events_list = list(cast("list[object]", agenda_doc["events"]))
+    # Insert an earlier leaked Aaron booking that would otherwise hijack `next` and countdown.
+    events_list.insert(
+        0,
+        _make_v1_item(
+            item_id="booking:999",
+            title="AI Bootcamp with Aaron — Leaked Client",
+            start_utc="2026-12-23T17:30:00Z",
+            end_utc="2026-12-23T18:00:00Z",
+            instructor_name="Aaron Armstrong",
+        ),
+    )
+    agenda_doc["events"] = events_list
+    agenda_doc["tomorrow"] = [
+        _make_v1_item(
+            item_id="booking:1001",
+            title="AI Bootcamp with Aaron — Tomorrow Leak",
+            start_utc="2026-12-24T17:00:00Z",
+            end_utc="2026-12-24T18:00:00Z",
+            instructor_name="Aaron Armstrong",
+        ),
+        _make_v1_item(
+            item_id="booking:1002",
+            title="AI Bootcamp — Zach Tomorrow",
+            start_utc="2026-12-24T19:00:00Z",
+            end_utc="2026-12-24T20:00:00Z",
+            instructor_name="Zach Vorhies",
+        ),
+        _make_v1_item(
+            item_id="gcal:tom_1",
+            title="Personal Errand",
+            start_utc="2026-12-24T21:00:00Z",
+            end_utc="2026-12-24T22:00:00Z",
+            instructor_name="",
+            source="calendar",
+        ),
+    ]
+
+    state = parse_state_json(json.dumps(raw))
+    now = datetime(2026, 12, 23, 17, 15, tzinfo=timezone.utc)
+    agenda = project_agenda(state, now)
+
+    assert [r["title"] for r in agenda["events"]] == [
+        "AI Bootcamp — Alice Rivera",
+        "Dentist Appointment",
+    ]
+    assert agenda["done"] == []
+    assert [r["title"] for r in agenda["tomorrow"]] == [
+        "AI Bootcamp — Zach Tomorrow",
+        "Personal Errand",
+    ]
+    assert agenda["next"] is not None
+    assert agenda["next"]["title"] == "AI Bootcamp — Alice Rivera"
+    assert agenda["live"] is False
+    assert "45" in agenda["countdown"]
+
+
+def test_project_agenda_instructor_drops_leaked_owner_and_other_instructor_items() -> None:
+    raw = cast(
+        "dict[str, object]",
+        json.loads((FIXTURES_DIR / "instructor_aaron_split_billing.json").read_text(encoding="utf-8")),
+    )
+    agenda_doc = cast("dict[str, object]", raw["agenda"])
+    events_list = list(cast("list[object]", agenda_doc["events"]))
+    events_list.insert(
+        0,
+        _make_v1_item(
+            item_id="booking:801",
+            title="AI Bootcamp — Leaked Zach Client",
+            start_utc="2026-12-23T18:45:00Z",
+            end_utc="2026-12-23T19:00:00Z",
+            instructor_name="Zach Vorhies",
+        ),
+    )
+    events_list.append(
+        _make_v1_item(
+            item_id="booking:802",
+            title="AI Bootcamp — Leaked Jane Client",
+            start_utc="2026-12-23T20:00:00Z",
+            end_utc="2026-12-23T21:00:00Z",
+            instructor_name="Jane Doe",
+        )
+    )
+    events_list.append(
+        _make_v1_item(
+            item_id="gcal:aaron_personal",
+            title="Aaron Personal Block",
+            start_utc="2026-12-23T21:00:00Z",
+            end_utc="2026-12-23T22:00:00Z",
+            instructor_name="",
+            source="calendar",
+        )
+    )
+    agenda_doc["events"] = events_list
+    agenda_doc["tomorrow"] = [
+        _make_v1_item(
+            item_id="booking:803",
+            title="Leaked Zach Tomorrow",
+            start_utc="2026-12-24T17:00:00Z",
+            end_utc="2026-12-24T18:00:00Z",
+            instructor_name="Zach Vorhies",
+        ),
+        _make_v1_item(
+            item_id="booking:804",
+            title="Leaked Jane Tomorrow",
+            start_utc="2026-12-24T18:00:00Z",
+            end_utc="2026-12-24T19:00:00Z",
+            instructor_name="Jane Doe",
+        ),
+        _make_v1_item(
+            item_id="booking:805",
+            title="Aaron Tomorrow Session",
+            start_utc="2026-12-24T19:00:00Z",
+            end_utc="2026-12-24T20:00:00Z",
+            instructor_name=" aaron armstrong ",
+        ),
+    ]
+
+    state = parse_state_json(json.dumps(raw))
+    now = datetime(2026, 12, 23, 18, 30, tzinfo=timezone.utc)
+    agenda = project_agenda(state, now)
+
+    assert [r["title"] for r in agenda["events"]] == [
+        "AI Bootcamp with Aaron — Bob Chen",
+        "Aaron Personal Block",
+    ]
+    assert agenda["done"] == []
+    assert [r["title"] for r in agenda["tomorrow"]] == ["Aaron Tomorrow Session"]
+    assert agenda["next"] is not None
+    assert agenda["next"]["title"] == "AI Bootcamp with Aaron — Bob Chen"
+    assert agenda["live"] is False
+    assert "30" in agenda["countdown"]

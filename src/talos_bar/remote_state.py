@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from talos_bar.protocol import (
+    Actor,
     AgendaItem,
     ProtocolError,
     RemoteState,
@@ -192,6 +193,17 @@ def _project_item(
     }
 
 
+def _belongs_to_actor(item: AgendaItem, actor: Actor) -> bool:
+    """Return True if a v1 agenda item belongs to the authenticated actor."""
+    item_instructor = item.instructor_name.strip()
+    if not item_instructor:
+        return True
+    actor_name = actor.display_name.strip()
+    if not actor_name:
+        return True
+    return item_instructor.casefold() == actor_name.casefold()
+
+
 def project_agenda(state: RemoteState, now_utc: datetime | None = None) -> ProjectedAgenda:
     """Project a server-normalized RemoteState into bar-ready Agenda with local countdowns."""
     now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -205,13 +217,19 @@ def project_agenda(state: RemoteState, now_utc: datetime | None = None) -> Proje
     events: list[ProjectedRow] = []
     done: list[ProjectedRow] = []
     for item in state.agenda.events:
+        if not _belongs_to_actor(item, state.actor):
+            continue
         row = _project_item(item, now, actor_tz, is_tomorrow=False)
         if row["status"] == "past":
             done.append(row)
         else:
             events.append(row)
 
-    tomorrow = [_project_item(item, now, actor_tz, is_tomorrow=True) for item in state.agenda.tomorrow]
+    tomorrow = [
+        _project_item(item, now, actor_tz, is_tomorrow=True)
+        for item in state.agenda.tomorrow
+        if _belongs_to_actor(item, state.actor)
+    ]
 
     meetings = [r for r in events if r["meeting"] and not r["all_day"]]
     current = next((r for r in meetings if r["status"] == "current"), None)
