@@ -40,7 +40,7 @@ paths = ["pyproject.toml", "uv.lock"]
 
 [modules.python]
 deps = ["pyenv", "protocol"]
-paths = ["src/**", "tests/**"]
+paths = ["src/**", "tests/**", ".pyrighter/**"]
 
 # Read by no lane: the Windows and macOS workflow, Nix packaging, docs, and two
 # stray tracked files (`result`, `x`).

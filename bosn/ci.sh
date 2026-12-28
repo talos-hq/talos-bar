@@ -47,7 +47,7 @@ lane_python() {
   uv run --locked pytest -q tests --ignore=tests/test_ci_gate.py
   uv run --locked ruff check src tests
   uv run --locked ruff format --check src tests
-  uv run --locked basedpyright
+  uv run --locked pyrighter --baselinemode lock
 }
 
 lane_rendering() {
