@@ -9,12 +9,16 @@ base = "origin/main"
 package = "talos_bar"
 source_root = "src"
 
-[modules.searchd]
+[modules.rust-workspace]
 deps = []
+paths = ["Cargo.toml", "Cargo.lock", ".config/nextest.toml"]
+
+[modules.searchd]
+deps = ["rust-workspace"]
 paths = ["searchd/**"]
 
 [modules.popover]
-deps = []
+deps = ["rust-workspace"]
 paths = ["popover/**"]
 
 [modules.protocol]
@@ -22,12 +26,12 @@ deps = []
 paths = ["protocol/**"]
 
 [modules.bar]
-deps = ["protocol"]
+deps = ["rust-workspace", "protocol"]
 paths = ["bar/**"]
 
 [modules.gate]
 deps = []
-paths = ["ci.py", "ci.toml", "ci/**", "tests/test_ci_gate.py"]
+paths = ["ci.py", "ci.toml", "ci/**", "tests/test_ci_gate.py", "lint"]
 
 # The test image and lane script. Every lane runs in it.
 [modules.ci-env]

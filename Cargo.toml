@@ -1,0 +1,76 @@
+[workspace]
+members = ["bar", "popover", "searchd"]
+resolver = "3"
+
+# CMP-04 (talos-hq/clud#3606): keep line-tables-only debuginfo for workspace
+# crates, drop external-dep DWARF, optimize build scripts/proc-macros, and
+# optimize hot graphics, image, compression, and hashing dependencies identically
+# across dev and test so both profiles share Cargo/zccache fingerprints.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.build-override]
+opt-level = 3
+debug = false
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.package.vello_cpu]
+opt-level = 2
+
+[profile.dev.package.vello_common]
+opt-level = 2
+
+[profile.dev.package.epaint]
+opt-level = 2
+
+[profile.dev.package.egui]
+opt-level = 2
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.blake3]
+opt-level = 3
+
+[profile.test]
+debug = "line-tables-only"
+
+[profile.test.build-override]
+opt-level = 3
+debug = false
+
+[profile.test.package."*"]
+debug = false
+
+[profile.test.package.vello_cpu]
+opt-level = 2
+
+[profile.test.package.vello_common]
+opt-level = 2
+
+[profile.test.package.epaint]
+opt-level = 2
+
+[profile.test.package.egui]
+opt-level = 2
+
+[profile.test.package.png]
+opt-level = 3
+
+[profile.test.package.flate2]
+opt-level = 3
+
+[profile.test.package.blake3]
+opt-level = 3
+
+[workspace.metadata.soldr.lint]
+steps = ["fmt", "clippy", "python"]
+python = { basedpyright = { mode = "off" } }
+extra = [
+  ["uv", "run", "--locked", "pyrighter", "--baselinemode", "lock"],
+]

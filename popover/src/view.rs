@@ -84,7 +84,13 @@ pub struct Popover<S> {
 impl<S: Source> Popover<S> {
     /// A popover showing the results for `query`, which is prefilled in the field.
     pub fn new(source: S, query: String) -> Self {
-        let mut popover = Self { model: Model { query, ..Model::default() }, source };
+        let mut popover = Self {
+            model: Model {
+                query,
+                ..Model::default()
+            },
+            source,
+        };
         popover.refresh();
         popover
     }
@@ -127,7 +133,9 @@ impl<S: Source> App for Popover<S> {
         let mut completed = false;
         for event in frame.events() {
             let step = match event {
-                Event::Key { key, pressed: true, .. } => self.model.key(*key),
+                Event::Key {
+                    key, pressed: true, ..
+                } => self.model.key(*key),
                 Event::Focused(focused) => self.model.focus(*focused),
                 _ => Action::None,
             };
@@ -145,7 +153,11 @@ impl<S: Source> App for Popover<S> {
         let model = &self.model;
         frame.scroll(RESULTS_HEIGHT, |frame| {
             if model.hits.is_empty() {
-                frame.label(if model.query.trim().is_empty() { "Type to search" } else { "No results" });
+                frame.label(if model.query.trim().is_empty() {
+                    "Type to search"
+                } else {
+                    "No results"
+                });
                 return;
             }
             frame.list(|frame| {
@@ -184,11 +196,19 @@ mod tests {
     use super::*;
 
     fn hit(id: &str) -> Hit {
-        Hit { id: id.into(), title: id.into(), subtitle: String::new(), complete: None }
+        Hit {
+            id: id.into(),
+            title: id.into(),
+            subtitle: String::new(),
+            complete: None,
+        }
     }
 
     fn go(name: &str) -> Hit {
-        Hit { complete: Some(format!("go/{name}")), ..hit(&format!("url:http://go/{name}")) }
+        Hit {
+            complete: Some(format!("go/{name}")),
+            ..hit(&format!("url:http://go/{name}"))
+        }
     }
 
     #[test]
@@ -210,10 +230,16 @@ mod tests {
 
     #[test]
     fn tab_completes_the_selected_go_link_else_the_best_one() {
-        let mut model = Model { query: "go/ma".into(), ..Model::default() };
+        let mut model = Model {
+            query: "go/ma".into(),
+            ..Model::default()
+        };
         model.set_hits(vec![hit("url:http://go/ma"), go("maps"), go("mail")]);
         assert_eq!(model.key(Key::Tab), Action::Completed);
-        assert_eq!(model.query, "go/maps", "the literal is selected: take the best completion");
+        assert_eq!(
+            model.query, "go/maps",
+            "the literal is selected: take the best completion"
+        );
 
         model.query = "go/ma".into();
         model.key(Key::ArrowDown);

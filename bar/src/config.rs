@@ -104,7 +104,13 @@ pub struct Bar {
 
 impl Default for Bar {
     fn default() -> Self {
-        Self { width: 1280.0, fit: false, align: Align::Center, screen: None, opacity: 1.0 }
+        Self {
+            width: 1280.0,
+            fit: false,
+            align: Align::Center,
+            screen: None,
+            opacity: 1.0,
+        }
     }
 }
 
@@ -120,7 +126,12 @@ struct BarKeys {
 impl Default for BarKeys {
     fn default() -> Self {
         let bar = Bar::default();
-        Self { width: None, align: bar.align, screen: bar.screen, opacity: bar.opacity }
+        Self {
+            width: None,
+            align: bar.align,
+            screen: bar.screen,
+            opacity: bar.opacity,
+        }
     }
 }
 
@@ -136,11 +147,17 @@ impl<'de> Deserialize<'de> for Bar {
                 other => {
                     return Err(serde::de::Error::custom(format!(
                         "[bar] width must be \"full\", \"fit\" or a number, got {other:?}"
-                    )))
+                    )));
                 }
             },
         };
-        Ok(Self { width, fit, align: keys.align, screen: keys.screen, opacity: keys.opacity })
+        Ok(Self {
+            width,
+            fit,
+            align: keys.align,
+            screen: keys.screen,
+            opacity: keys.opacity,
+        })
     }
 }
 
@@ -154,7 +171,11 @@ pub struct Panels {
 
 impl Default for Panels {
     fn default() -> Self {
-        Self { agenda_rows: 12, refresh_secs: 300, max_height: 520.0 }
+        Self {
+            agenda_rows: 12,
+            refresh_secs: 300,
+            max_height: 520.0,
+        }
     }
 }
 
@@ -200,7 +221,9 @@ pub fn default_path() -> Option<PathBuf> {
 
 /// A missing file means defaults; an unreadable or invalid one is an error the caller reports.
 pub fn load(path: Option<&std::path::Path>) -> Result<Config, String> {
-    let Some(path) = path else { return Ok(Config::default()) };
+    let Some(path) = path else {
+        return Ok(Config::default());
+    };
     match std::fs::read_to_string(path) {
         Ok(text) => parse(&text).map_err(|err| format!("{}: {err}", path.display())),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
@@ -229,19 +252,27 @@ mod tests {
         assert!((config.bar.opacity - 0.7).abs() < f32::EPSILON);
         let config = parse("").expect("parse");
         assert_eq!(config.bar.screen, None);
-        assert!((config.bar.opacity - 1.0).abs() < f32::EPSILON, "opaque by default");
+        assert!(
+            (config.bar.opacity - 1.0).abs() < f32::EPSILON,
+            "opaque by default"
+        );
     }
 
     #[test]
     fn width_is_full_fit_or_a_number_and_align_is_read() {
         let bar = |text: &str| parse(text).map(|c| c.bar);
         let full = bar("").expect("parse");
-        assert!(!full.fit && (full.width - 1280.0).abs() < f32::EPSILON && full.align == Align::Center);
+        assert!(
+            !full.fit && (full.width - 1280.0).abs() < f32::EPSILON && full.align == Align::Center
+        );
         assert!(!bar("[bar]\nwidth = \"full\"\n").expect("parse").fit);
         let fit = bar("[bar]\nwidth = \"fit\"\nalign = \"right\"\n").expect("parse");
         assert!(fit.fit);
         assert_eq!(fit.align, Align::Right);
-        assert_eq!(bar("[bar]\nalign = \"start\"\n").expect("parse").align, Align::Left);
+        assert_eq!(
+            bar("[bar]\nalign = \"start\"\n").expect("parse").align,
+            Align::Left
+        );
         let px = bar("[bar]\nwidth = 900\n").expect("parse");
         assert!(!px.fit && (px.width - 900.0).abs() < f32::EPSILON);
         let err = bar("[bar]\nwidth = \"wide\"\n").expect_err("bad width");
@@ -259,15 +290,21 @@ mod tests {
 
     #[test]
     fn remote_table_is_read() {
-        let config = parse("[remote]\nurl = \"https://www.zachvorhies.com/api/bar/v1\"\n").expect("parse");
-        assert_eq!(config.remote.url.as_deref(), Some("https://www.zachvorhies.com/api/bar/v1"));
+        let config =
+            parse("[remote]\nurl = \"https://www.zachvorhies.com/api/bar/v1\"\n").expect("parse");
+        assert_eq!(
+            config.remote.url.as_deref(),
+            Some("https://www.zachvorhies.com/api/bar/v1")
+        );
         assert_eq!(config.remote.key_file, None);
     }
 
     #[test]
     fn reads_its_keys_and_ignores_other_tables() {
-        let config = parse("[clock]\nzones = [\"UTC\"]\nseconds = true\n[bar]\nwidth = 800\n[plugins]\nx = 1\n")
-            .expect("parse");
+        let config = parse(
+            "[clock]\nzones = [\"UTC\"]\nseconds = true\n[bar]\nwidth = 800\n[plugins]\nx = 1\n",
+        )
+        .expect("parse");
         assert_eq!(config.clock.zones, ["UTC"]);
         assert!(config.clock.seconds);
         assert!((config.bar.width - 800.0).abs() < f32::EPSILON);
@@ -276,10 +313,17 @@ mod tests {
 
     #[test]
     fn labels_and_short_are_read() {
-        let config = parse("[clock]\nshort = false\nlabels = { \"Asia/Tokyo\" = \"Tōkyō\" }\n").expect("parse");
+        let config = parse("[clock]\nshort = false\nlabels = { \"Asia/Tokyo\" = \"Tōkyō\" }\n")
+            .expect("parse");
         assert!(!config.clock.short);
-        assert_eq!(config.clock.labels.get("Asia/Tokyo").map(String::as_str), Some("Tōkyō"));
-        assert!(parse("").expect("parse").clock.short, "short labels by default");
+        assert_eq!(
+            config.clock.labels.get("Asia/Tokyo").map(String::as_str),
+            Some("Tōkyō")
+        );
+        assert!(
+            parse("").expect("parse").clock.short,
+            "short labels by default"
+        );
     }
 
     #[test]
@@ -289,12 +333,16 @@ mod tests {
         assert_eq!(config.theme.accent.as_deref(), Some("#ff8800"));
         assert_eq!(config.theme.panel, None);
         assert_eq!(parse("").expect("parse").theme, Theme::default());
-        assert!(parse("[theme]\naccnet = \"#fff\"\n").is_err(), "a misspelt key is not silently ignored");
+        assert!(
+            parse("[theme]\naccnet = \"#fff\"\n").is_err(),
+            "a misspelt key is not silently ignored"
+        );
     }
 
     #[test]
     fn missing_file_is_defaults() {
-        let config = load(Some(std::path::Path::new("/nonexistent/talos-bar.toml"))).expect("defaults");
+        let config =
+            load(Some(std::path::Path::new("/nonexistent/talos-bar.toml"))).expect("defaults");
         assert_eq!(config, Config::default());
     }
 }

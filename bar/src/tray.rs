@@ -64,7 +64,12 @@ pub fn icon(accent: Color) -> Vec<u8> {
 pub fn options(accent: Color) -> TrayOptions {
     TrayOptions::new("talos-bar", "talos bar", SIZE, icon(accent))
         .and_then(|options| {
-            options.with_labels("Search…", "Tasks panel", "Quit bar", "Click to search, middle-click for tasks")
+            options.with_labels(
+                "Search…",
+                "Tasks panel",
+                "Quit bar",
+                "Click to search, middle-click for tasks",
+            )
         })
         .expect("constant tray options are valid")
 }
@@ -74,7 +79,9 @@ pub fn options(accent: Color) -> TrayOptions {
 pub fn spawn(accent: Color) -> Receiver<Act> {
     let (sender, receiver) = mpsc::channel();
     let options = options(accent);
-    let spawned = std::thread::Builder::new().name("tray".into()).spawn(move || serve(options, &sender));
+    let spawned = std::thread::Builder::new()
+        .name("tray".into())
+        .spawn(move || serve(options, &sender));
     if let Err(err) = spawned {
         eprintln!("talos-bar-rs: tray: no thread: {err}");
     }
@@ -82,7 +89,10 @@ pub fn spawn(accent: Color) -> Receiver<Act> {
 }
 
 fn serve(options: TrayOptions, sender: &Sender<Act>) {
-    let runtime = match kernal_api::async_engine::RuntimeBuilder::current_thread().enable_all().build() {
+    let runtime = match kernal_api::async_engine::RuntimeBuilder::current_thread()
+        .enable_all()
+        .build()
+    {
         Ok(runtime) => runtime,
         Err(err) => return eprintln!("talos-bar-rs: tray: no runtime: {err}"),
     };
@@ -91,8 +101,16 @@ fn serve(options: TrayOptions, sender: &Sender<Act>) {
     let registered = runtime.run_within(TrayHandle::register(options), Duration::from_secs(5));
     let handle = match registered {
         Ok(Ok(handle)) => handle,
-        Ok(Err(err)) => return eprintln!("talos-bar-rs: tray: not registered ({err:?}); the bar runs without it"),
-        Err(_) => return eprintln!("talos-bar-rs: tray: registration timed out; the bar runs without it"),
+        Ok(Err(err)) => {
+            return eprintln!(
+                "talos-bar-rs: tray: not registered ({err:?}); the bar runs without it"
+            );
+        }
+        Err(_) => {
+            return eprintln!(
+                "talos-bar-rs: tray: registration timed out; the bar runs without it"
+            );
+        }
     };
     let mut online = handle.is_online();
     eprintln!("talos-bar-rs: tray: registered (host online: {online})");
@@ -104,7 +122,10 @@ fn serve(options: TrayOptions, sender: &Sender<Act>) {
         }
         if handle.is_online() != online {
             online = !online;
-            eprintln!("talos-bar-rs: tray: host {}", if online { "back" } else { "gone" });
+            eprintln!(
+                "talos-bar-rs: tray: host {}",
+                if online { "back" } else { "gone" }
+            );
         }
         let _ = runtime.run_within(kernal_api::async_engine::sleep(POLL), 2 * POLL);
     }

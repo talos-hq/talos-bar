@@ -21,7 +21,9 @@ mod tray;
 mod updater;
 mod view;
 
-use kernal_api::gfx::{self, DockAlign, DockLength, Edge, Monitor, Placement, Support, Theme, WindowOptions};
+use kernal_api::gfx::{
+    self, DockAlign, DockLength, Edge, Monitor, Placement, Support, Theme, WindowOptions,
+};
 use kernal_api::platform::ipc::Endpoint;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -39,12 +41,20 @@ struct Args {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: talos-bar-rs [--endpoint E] [--config PATH] [--no-tray] [--screenshot PNG [--panel tasks|agenda|world|disk]]");
+    eprintln!(
+        "usage: talos-bar-rs [--endpoint E] [--config PATH] [--no-tray] [--screenshot PNG [--panel tasks|agenda|world|disk]]"
+    );
     std::process::exit(2);
 }
 
 fn parse_args(mut args: impl Iterator<Item = String>) -> Option<Args> {
-    let mut parsed = Args { endpoint: String::new(), config: config::default_path(), screenshot: None, panel: None, tray: true };
+    let mut parsed = Args {
+        endpoint: String::new(),
+        config: config::default_path(),
+        screenshot: None,
+        panel: None,
+        tray: true,
+    };
     let mut endpoint = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -68,7 +78,13 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Option<Args> {
     Some(parsed)
 }
 
-fn options(width: f32, theme: Theme, translucent: bool, monitor: Monitor, align: config::Align) -> WindowOptions {
+fn options(
+    width: f32,
+    theme: Theme,
+    translucent: bool,
+    monitor: Monitor,
+    align: config::Align,
+) -> WindowOptions {
     // A "fit" bar starts full and shrinks to its content after the first frame (`view`).
     let align = match align {
         config::Align::Left => DockAlign::Start,
@@ -82,7 +98,10 @@ fn options(width: f32, theme: Theme, translucent: bool, monitor: Monitor, align:
         .theme(theme)
         .transparent(translucent)
         .monitor(monitor)
-        .placement(Placement::Dock { edge: Edge::Top, thickness: THICKNESS })
+        .placement(Placement::Dock {
+            edge: Edge::Top,
+            thickness: THICKNESS,
+        })
 }
 
 /// The real scripts, run as the Qt glue runs them (see `feeds`).
@@ -108,7 +127,11 @@ impl gfx::App for PanelShot {
     }
 }
 
-fn panel_shot(bar: view::Bar, kind: view::Kind, theme: Theme) -> Result<(PanelShot, WindowOptions), String> {
+fn panel_shot(
+    bar: view::Bar,
+    kind: view::Kind,
+    theme: Theme,
+) -> Result<(PanelShot, WindowOptions), String> {
     match kind {
         view::Kind::Tasks => bar.feeds.tasks.refresh(),
         view::Kind::Agenda => bar.feeds.agenda.refresh(),
@@ -127,10 +150,20 @@ fn panel_shot(bar: view::Bar, kind: view::Kind, theme: Theme) -> Result<(PanelSh
     // and about half the font size per character.
     let (line, inner) = (bar.text_size * 1.4, width - 28.0);
     #[allow(clippy::cast_precision_loss, reason = "short strings")]
-    let wraps = |text: &str| panel::wrapped(text.chars().count() as f32 * bar.text_size * 0.5, inner);
-    let height = panel::height(&lines, line, bar.spacing, 8.0, bar.config.panels.max_height, wraps);
+    let wraps =
+        |text: &str| panel::wrapped(text.chars().count() as f32 * bar.text_size * 0.5, inner);
+    let height = panel::height(
+        &lines,
+        line,
+        bar.spacing,
+        8.0,
+        bar.config.panels.max_height,
+        wraps,
+    );
     // A panel surface draws with the panel's tokens (`[theme] panel`).
-    let options = WindowOptions::new("talos-bar panel").size(width, height).theme(theme.for_panel());
+    let options = WindowOptions::new("talos-bar panel")
+        .size(width, height)
+        .theme(theme.for_panel());
     Ok((PanelShot { bar, kind }, options))
 }
 
@@ -141,18 +174,23 @@ fn fail(message: impl std::fmt::Display) -> ! {
 
 fn main() {
     let args = parse_args(std::env::args().skip(1)).unwrap_or_else(|| usage());
-    let config = config::load(args.config.as_deref()).unwrap_or_else(|err| fail(format!("config: {err}")));
+    let config =
+        config::load(args.config.as_deref()).unwrap_or_else(|err| fail(format!("config: {err}")));
     let endpoint = Endpoint::new(args.endpoint.clone()).unwrap_or_else(|err| {
         eprintln!("talos-bar-rs: bad endpoint: {err}");
         std::process::exit(2);
     });
     let status = Arc::new(Mutex::new(searchd::Status::Unknown));
     let width = config.bar.width;
-    let theme = theme::build(&config.theme, theme::system_mode).unwrap_or_else(|err| fail(format!("config: {err}")));
-    let (theme, translucent) =
-        theme::with_opacity(theme, config.bar.opacity).unwrap_or_else(|err| fail(format!("config: {err}")));
+    let theme = theme::build(&config.theme, theme::system_mode)
+        .unwrap_or_else(|err| fail(format!("config: {err}")));
+    let (theme, translucent) = theme::with_opacity(theme, config.bar.opacity)
+        .unwrap_or_else(|err| fail(format!("config: {err}")));
     let wanted = screen::configured(config.bar.screen.as_deref());
-    eprintln!("talos-bar-rs: screen {}", wanted.as_deref().unwrap_or("(primary)"));
+    eprintln!(
+        "talos-bar-rs: screen {}",
+        wanted.as_deref().unwrap_or("(primary)")
+    );
     let monitor = screen::monitor(wanted.clone());
     let align = config.bar.align;
     let options = |width, theme| options(width, theme, translucent, monitor.clone(), align);
@@ -160,21 +198,33 @@ fn main() {
     if let Some(path) = &args.screenshot {
         // Offscreen: no compositor needed. One status probe so the cell is real.
         let now = searchd::request(&endpoint, "status")
-            .map_or(searchd::Status::Down, |subscribers| searchd::Status::Up { subscribers });
-        *status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = now;
-        let bar = view::Bar::new(config, clock::local_zone(), status, theme, Box::new(|| {}), script_feeds());
+            .map_or(searchd::Status::Down, |subscribers| searchd::Status::Up {
+                subscribers,
+            });
+        *status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = now;
+        let bar = view::Bar::new(
+            config,
+            clock::local_zone(),
+            status,
+            theme,
+            Box::new(|| {}),
+            script_feeds(),
+        );
         let written = match args.panel {
-            Some(kind) => panel_shot(bar, kind, theme)
-                .and_then(|(mut shot, options)| gfx::snapshot(&options, &mut shot).map_err(|err| err.to_string())),
+            Some(kind) => panel_shot(bar, kind, theme).and_then(|(mut shot, options)| {
+                gfx::snapshot(&options, &mut shot).map_err(|err| err.to_string())
+            }),
             None => {
                 let mut bar = bar;
                 gfx::snapshot(&options(width, theme), &mut bar).map_err(|err| err.to_string())
             }
         };
         let written = written.and_then(|shot| {
-                shot::write_png(path, shot.width(), shot.height(), shot.rgba())
-                    .map_err(|err| format!("writing {}: {err}", path.display()))
-            });
+            shot::write_png(path, shot.width(), shot.height(), shot.rgba())
+                .map_err(|err| format!("writing {}: {err}", path.display()))
+        });
         match written {
             Ok(()) => println!("{}", path.display()),
             Err(err) => fail(format!("screenshot failed: {err}")),
@@ -185,9 +235,19 @@ fn main() {
     let caps = gfx::capabilities();
     if caps.dock == Support::Unsupported {
         // run() names the reason (no Wayland, no layer-shell, macOS/Windows not wired).
-        let reason = gfx::run(options(width, theme), view::Bar::new(config, clock::local_zone(), status, theme, Box::new(|| {}), script_feeds()))
-            .err()
-            .map_or_else(|| "dock unsupported".to_owned(), |err| err.to_string());
+        let reason = gfx::run(
+            options(width, theme),
+            view::Bar::new(
+                config,
+                clock::local_zone(),
+                status,
+                theme,
+                Box::new(|| {}),
+                script_feeds(),
+            ),
+        )
+        .err()
+        .map_or_else(|| "dock unsupported".to_owned(), |err| err.to_string());
         fail(format!("cannot dock here: {reason}"));
     }
 
@@ -204,7 +264,14 @@ fn main() {
             Err(err) => eprintln!("talos-bar-rs: show failed: {err}"),
         });
     });
-    let mut bar = view::Bar::new(config, clock::local_zone(), status, theme, on_search, script_feeds());
+    let mut bar = view::Bar::new(
+        config,
+        clock::local_zone(),
+        status,
+        theme,
+        on_search,
+        script_feeds(),
+    );
     bar.wanted = wanted;
     if args.tray {
         bar.tray = Some(tray::spawn(theme.accent));
@@ -224,12 +291,23 @@ mod tests {
 
     #[test]
     fn flags_parse() {
-        let parsed = args(&["--endpoint", "e", "--config", "/c.toml", "--screenshot", "/s.png"]).expect("args");
+        let parsed = args(&[
+            "--endpoint",
+            "e",
+            "--config",
+            "/c.toml",
+            "--screenshot",
+            "/s.png",
+        ])
+        .expect("args");
         assert_eq!(parsed.endpoint, "e");
         assert_eq!(parsed.config, Some(PathBuf::from("/c.toml")));
         assert_eq!(parsed.screenshot, Some(PathBuf::from("/s.png")));
         assert!(args(&["--bogus"]).is_none());
-        assert_eq!(args(&["--panel", "agenda"]).and_then(|a| a.panel), Some(view::Kind::Agenda));
+        assert_eq!(
+            args(&["--panel", "agenda"]).and_then(|a| a.panel),
+            Some(view::Kind::Agenda)
+        );
         assert!(args(&["--panel", "clock"]).is_none());
         assert!(args(&["--config"]).is_none());
         assert!(args(&[]).expect("none").tray);
@@ -239,6 +317,12 @@ mod tests {
     #[test]
     fn dock_options_are_a_top_dock() {
         assert_eq!(THICKNESS, 36.0);
-        let _ = options(1280.0, Theme::default(), true, Monitor::Named("DP-1".into()), config::Align::Right);
+        let _ = options(
+            1280.0,
+            Theme::default(),
+            true,
+            Monitor::Named("DP-1".into()),
+            config::Align::Right,
+        );
     }
 }

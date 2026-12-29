@@ -29,7 +29,11 @@ pub fn split(width: f32, left: f32, centre: f32, zones: &[f32], right: f32) -> S
     let free = (width - left - mid - right).max(0.0);
     let centred = (width - mid) / 2.0 - left;
     let gap_left = centred.clamp(0.0, free);
-    Split { zones: count, gap_left, gap_right: free - gap_left }
+    Split {
+        zones: count,
+        gap_left,
+        gap_right: free - gap_left,
+    }
 }
 
 /// `text` cut to fit `budget` logical px as measured by `measure`, ending in `…` when cut.
@@ -71,13 +75,27 @@ mod tests {
     #[test]
     fn centre_is_centred_when_room() {
         let s = split(1000.0, 100.0, 200.0, &[], 100.0);
-        assert_eq!(s, Split { zones: 0, gap_left: 300.0, gap_right: 300.0 });
+        assert_eq!(
+            s,
+            Split {
+                zones: 0,
+                gap_left: 300.0,
+                gap_right: 300.0
+            }
+        );
     }
 
     #[test]
     fn a_wide_left_pushes_the_centre_right() {
         let s = split(1000.0, 500.0, 200.0, &[], 100.0);
-        assert_eq!(s, Split { zones: 0, gap_left: 0.0, gap_right: 200.0 });
+        assert_eq!(
+            s,
+            Split {
+                zones: 0,
+                gap_left: 0.0,
+                gap_right: 200.0
+            }
+        );
     }
 
     #[test]
@@ -86,22 +104,45 @@ mod tests {
         assert_eq!(s.zones, 3);
         assert!((s.gap_left + s.gap_right - 50.0).abs() < 1e-3);
         let tiny = split(300.0, 100.0, 200.0, &[50.0], 100.0);
-        assert_eq!(tiny, Split { zones: 0, gap_left: 0.0, gap_right: 0.0 });
+        assert_eq!(
+            tiny,
+            Split {
+                zones: 0,
+                gap_left: 0.0,
+                gap_right: 0.0
+            }
+        );
     }
 
     #[test]
     fn a_zone_that_exactly_fits_is_kept() {
         let s = split(600.0, 100.0, 200.0, &[100.0, 100.0], 100.0);
-        assert_eq!(s, Split { zones: 2, gap_left: 0.0, gap_right: 0.0 });
+        assert_eq!(
+            s,
+            Split {
+                zones: 2,
+                gap_left: 0.0,
+                gap_right: 0.0
+            }
+        );
     }
 
     #[test]
     fn truncate_cuts_to_the_budget_with_an_ellipsis() {
         #[allow(clippy::cast_precision_loss, reason = "short strings")]
         let width = |t: &str| t.chars().count() as f32 * 10.0;
-        assert_eq!(truncate("10:00 AM · Sync", 500.0, width).as_deref(), Some("10:00 AM · Sync"));
-        assert_eq!(truncate("10:00 AM · Sync", 100.0, width).as_deref(), Some("10:00 AM…"));
-        assert_eq!(truncate("10:00 AM · Sync", 10.0, width).as_deref(), Some("…"));
+        assert_eq!(
+            truncate("10:00 AM · Sync", 500.0, width).as_deref(),
+            Some("10:00 AM · Sync")
+        );
+        assert_eq!(
+            truncate("10:00 AM · Sync", 100.0, width).as_deref(),
+            Some("10:00 AM…")
+        );
+        assert_eq!(
+            truncate("10:00 AM · Sync", 10.0, width).as_deref(),
+            Some("…")
+        );
         assert_eq!(truncate("10:00 AM · Sync", 9.0, width), None);
         assert!(truncate("ab cd", 30.0, width).is_some_and(|t| width(&t) <= 30.0));
     }
@@ -114,8 +155,14 @@ mod tests {
     #[test]
     fn next_second_lands_just_past_the_boundary() {
         let d = until_next_second(999_000_000);
-        assert!(d > std::time::Duration::from_millis(1) && d < std::time::Duration::from_millis(5), "{d:?}");
+        assert!(
+            d > std::time::Duration::from_millis(1) && d < std::time::Duration::from_millis(5),
+            "{d:?}"
+        );
         let d = until_next_second(0);
-        assert!(d > std::time::Duration::from_secs(1) && d < std::time::Duration::from_millis(1005), "{d:?}");
+        assert!(
+            d > std::time::Duration::from_secs(1) && d < std::time::Duration::from_millis(1005),
+            "{d:?}"
+        );
     }
 }

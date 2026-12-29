@@ -63,7 +63,12 @@ fn hex_val(b: u8) -> Option<u8> {
 
 fn query_has_forbidden_key(query: &str) -> bool {
     for pair in query.split('&') {
-        let k = pair.split('=').next().unwrap_or("").trim().to_ascii_lowercase();
+        let k = pair
+            .split('=')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
         if FORBIDDEN_QUERY_KEYS.contains(&k.as_str()) {
             return true;
         }
@@ -85,7 +90,11 @@ fn normalize_base_url(raw: &str) -> Result<String, String> {
         return Err("Remote URL must not embed userinfo credentials".to_owned());
     }
     let host = if authority.starts_with('[') {
-        authority.split(']').next().unwrap_or("").trim_start_matches('[')
+        authority
+            .split(']')
+            .next()
+            .unwrap_or("")
+            .trim_start_matches('[')
     } else {
         authority.split(':').next().unwrap_or("")
     }
@@ -94,7 +103,9 @@ fn normalize_base_url(raw: &str) -> Result<String, String> {
         return Err("Remote URL must include a hostname".to_owned());
     }
     if scheme_low != "https" && !(scheme_low == "http" && is_localhost(&host)) {
-        return Err("Remote URL must use https:// (http:// is allowed only for localhost)".to_owned());
+        return Err(
+            "Remote URL must use https:// (http:// is allowed only for localhost)".to_owned(),
+        );
     }
     let (raw_path, query) = match path_and_q.split_once('?') {
         Some((p, q)) => (p, Some(q)),
@@ -102,7 +113,9 @@ fn normalize_base_url(raw: &str) -> Result<String, String> {
     };
     if let Some(q) = query {
         if query_has_forbidden_key(q) {
-            return Err("API key must be in the # fragment, never in URL query parameters".to_owned());
+            return Err(
+                "API key must be in the # fragment, never in URL query parameters".to_owned(),
+            );
         }
         return Err("Remote base URL must not contain query parameters".to_owned());
     }
@@ -136,7 +149,9 @@ fn extract_fragment_key(fragment: &str) -> Result<String, String> {
     };
     let key = key.trim().to_owned();
     if key.len() < MIN_KEY_LEN || key.chars().any(char::is_whitespace) {
-        return Err("API key in # fragment is missing, too short, or contains whitespace".to_owned());
+        return Err(
+            "API key in # fragment is missing, too short, or contains whitespace".to_owned(),
+        );
     }
     Ok(key)
 }
@@ -157,7 +172,9 @@ pub fn parse_connection_url(raw: &str) -> Result<ParsedConnection, String> {
             return Err("Unsupported talosbar:// URI (expected talosbar://connect)".to_owned());
         }
         if query_has_forbidden_key(query) {
-            return Err("API key must be in the # fragment, never in URL query parameters".to_owned());
+            return Err(
+                "API key must be in the # fragment, never in URL query parameters".to_owned(),
+            );
         }
         let target = query
             .split('&')
@@ -194,7 +211,11 @@ pub fn build_connection_url(base_url: &str, api_key: &str) -> Result<String, Str
 pub fn mask_connection_url(base_url: &str, api_key: &str) -> String {
     let clean = base_url.trim().trim_end_matches('/');
     let key = api_key.trim();
-    let tail = if key.len() >= 4 { &key[key.len() - 4..] } else { "****" };
+    let tail = if key.len() >= 4 {
+        &key[key.len() - 4..]
+    } else {
+        "****"
+    };
     format!("{clean}#••••••••{tail}")
 }
 
@@ -226,7 +247,8 @@ pub fn read_private_key(path: &Path) -> Result<Option<String>, String> {
             ));
         }
     }
-    let text = fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let trimmed = text.trim().to_owned();
     Ok((!trimmed.is_empty()).then_some(trimmed))
 }
@@ -236,7 +258,8 @@ pub fn write_private_key(path: &Path, key: &str) -> Result<(), String> {
         fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
     }
     let tmp = path.with_extension("tmp");
-    fs::write(&tmp, format!("{}\n", key.trim())).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    fs::write(&tmp, format!("{}\n", key.trim()))
+        .map_err(|e| format!("write {}: {e}", tmp.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -311,7 +334,8 @@ mod tests {
 
     #[test]
     fn parses_fragment_urls_and_rejects_query_keys() {
-        let p = parse_connection_url(&format!("https://www.zachvorhies.com/api/bar/v1#{KEY}")).expect("ok");
+        let p = parse_connection_url(&format!("https://www.zachvorhies.com/api/bar/v1#{KEY}"))
+            .expect("ok");
         assert_eq!(p.base_url, "https://www.zachvorhies.com/api/bar/v1");
         assert_eq!(p.api_key, KEY);
 
@@ -322,20 +346,29 @@ mod tests {
         assert_eq!(p2.base_url, "https://www.zachvorhies.com/api/bar/v1");
         assert_eq!(p2.api_key, KEY);
 
-        assert!(parse_connection_url(&format!("https://www.zachvorhies.com/api/bar/v1?key={KEY}")).is_err());
-        assert!(parse_connection_url(&format!("http://www.zachvorhies.com/api/bar/v1#{KEY}")).is_err());
+        assert!(
+            parse_connection_url(&format!("https://www.zachvorhies.com/api/bar/v1?key={KEY}"))
+                .is_err()
+        );
+        assert!(
+            parse_connection_url(&format!("http://www.zachvorhies.com/api/bar/v1#{KEY}")).is_err()
+        );
         assert!(parse_connection_url(&format!("http://127.0.0.1:8080/api/bar/v1#{KEY}")).is_ok());
     }
 
     #[test]
     fn saves_mode_600_key_and_preserves_toml_without_key() {
-        let dir = std::env::temp_dir().join(format!("talos-bar-remote-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("talos-bar-remote-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("mkdir");
         fs::write(dir.join("config.toml"), "[clock]\nseconds = true\n").expect("write");
 
-        let parsed = save_connection_url(&dir, &format!("https://www.zachvorhies.com/api/bar/v1#{KEY}"))
-            .expect("save");
+        let parsed = save_connection_url(
+            &dir,
+            &format!("https://www.zachvorhies.com/api/bar/v1#{KEY}"),
+        )
+        .expect("save");
         assert_eq!(parsed.base_url, "https://www.zachvorhies.com/api/bar/v1");
 
         let toml = fs::read_to_string(dir.join("config.toml")).expect("read toml");
@@ -346,7 +379,10 @@ mod tests {
         let read_back = read_private_key(&dir.join("remote_key")).expect("read key");
         assert_eq!(read_back.as_deref(), Some(KEY));
         let exported = build_connection_url(&parsed.base_url, KEY).expect("export");
-        assert_eq!(exported, format!("https://www.zachvorhies.com/api/bar/v1#{KEY}"));
+        assert_eq!(
+            exported,
+            format!("https://www.zachvorhies.com/api/bar/v1#{KEY}")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -64,7 +64,12 @@ impl Vox {
             Ok(out) if out.exit.raw_code() == 0 => Some(out.stdout),
             Ok(out) => {
                 let stderr = String::from_utf8_lossy(&out.stderr);
-                eprintln!("talos-searchd: {} {args:?} exited {}: {}", self.bin, out.exit.raw_code(), stderr.trim());
+                eprintln!(
+                    "talos-searchd: {} {args:?} exited {}: {}",
+                    self.bin,
+                    out.exit.raw_code(),
+                    stderr.trim()
+                );
                 None
             }
             Err(err) => {
@@ -76,15 +81,21 @@ impl Vox {
 
     async fn start(&self) -> bool {
         let file = format!("--file={}", self.transcript.display());
-        self.run(&["record", "start", &file, "--no-osd"], Duration::from_secs(5))
-            .await
-            .is_some()
+        self.run(
+            &["record", "start", &file, "--no-osd"],
+            Duration::from_secs(5),
+        )
+        .await
+        .is_some()
     }
 
     /// Stops recording and waits for the transcript; None when there was nothing to transcribe.
     async fn stop(&self) -> Option<String> {
         let out = self
-            .run(&["record", "stop", "--wait", "--json", "--timeout", "60"], Duration::from_secs(70))
+            .run(
+                &["record", "stop", "--wait", "--json", "--timeout", "60"],
+                Duration::from_secs(70),
+            )
             .await?;
         let outcome: serde_json::Value = serde_json::from_slice(&out).ok()?;
         let text = outcome.get("text")?.as_str()?.trim();
@@ -169,15 +180,23 @@ where
                 let _ = state.events.send(json!({ "event": "show" }));
                 json!({ "ok": true, "subscribers": state.events.receiver_count() })
             }
-            Ok(Request::Status) => json!({ "ok": true, "subscribers": state.events.receiver_count() }),
-            Ok(Request::Dictate { action: DictateAction::Start }) => {
+            Ok(Request::Status) => {
+                json!({ "ok": true, "subscribers": state.events.receiver_count() })
+            }
+            Ok(Request::Dictate {
+                action: DictateAction::Start,
+            }) => {
                 json!({ "ok": state.vox.start().await })
             }
-            Ok(Request::Dictate { action: DictateAction::Stop }) => {
+            Ok(Request::Dictate {
+                action: DictateAction::Stop,
+            }) => {
                 let state = Arc::clone(&state);
                 tokio::spawn(async move {
                     if let Some(text) = state.vox.stop().await {
-                        let _ = state.events.send(json!({ "event": "dictation", "text": text }));
+                        let _ = state
+                            .events
+                            .send(json!({ "event": "dictation", "text": text }));
                     }
                 });
                 json!({ "ok": true })
@@ -235,7 +254,9 @@ async fn hotkey_loop(chord: String, events: broadcast::Sender<serde_json::Value>
     };
     eprintln!("talos-searchd: hotkey {chord} registered");
     while handle.is_active() {
-        if let Some(HotkeyEvent::Pressed) = handle.next_event_within(Duration::from_secs(3600)).await {
+        if let Some(HotkeyEvent::Pressed) =
+            handle.next_event_within(Duration::from_secs(3600)).await
+        {
             let _ = events.send(json!({ "event": "show" }));
         }
     }
@@ -259,14 +280,18 @@ async fn main() -> std::io::Result<()> {
             "--vox" => vox_bin = args.next().expect("--vox takes a program"),
             "--go-links" => go_links = Some(args.next().expect("--go-links takes a file").into()),
             "--no-go-links" => go_links = None,
-            "--go-history" => go_history = Some(args.next().expect("--go-history takes a file").into()),
+            "--go-history" => {
+                go_history = Some(args.next().expect("--go-history takes a file").into())
+            }
             "--no-go-history" => go_history = None,
             "--print-endpoint" => {
                 println!("{endpoint}");
                 return Ok(());
             }
             _ => {
-                eprintln!("usage: talos-searchd [--endpoint E] [--hotkey CHORD | --no-hotkey] [--vox PROGRAM] [--browser APP_ID] [--go-links FILE | --no-go-links] [--go-history FILE | --no-go-history]");
+                eprintln!(
+                    "usage: talos-searchd [--endpoint E] [--hotkey CHORD | --no-hotkey] [--vox PROGRAM] [--browser APP_ID] [--go-links FILE | --no-go-links] [--go-history FILE | --no-go-history]"
+                );
                 std::process::exit(2);
             }
         }

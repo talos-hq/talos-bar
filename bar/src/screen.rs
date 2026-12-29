@@ -21,14 +21,22 @@ pub struct Output {
 
 impl From<&MonitorInfo> for Output {
     fn from(info: &MonitorInfo) -> Self {
-        Self { name: info.name.clone(), current: info.current }
+        Self {
+            name: info.name.clone(),
+            current: info.current,
+        }
     }
 }
 use std::path::PathBuf;
 
 /// The choice from its three sources, first non-empty wins; `None` is the primary output.
 pub fn choose(config: Option<&str>, saved: Option<&str>, env: Option<&str>) -> Option<String> {
-    [config, saved, env].into_iter().flatten().map(str::trim).find(|name| !name.is_empty()).map(str::to_owned)
+    [config, saved, env]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|name| !name.is_empty())
+        .map(str::to_owned)
 }
 
 pub fn monitor(name: Option<String>) -> Monitor {
@@ -80,9 +88,19 @@ mod tests {
 
     #[test]
     fn config_then_saved_then_env_then_primary() {
-        assert_eq!(choose(Some("DP-1"), Some("HDMI-A-1\n"), Some("eDP-1")).as_deref(), Some("DP-1"));
-        assert_eq!(choose(None, Some("HDMI-A-1\n"), Some("eDP-1")).as_deref(), Some("HDMI-A-1"));
-        assert_eq!(choose(Some(" "), Some(""), Some("eDP-1")).as_deref(), Some("eDP-1"), "blank is unset");
+        assert_eq!(
+            choose(Some("DP-1"), Some("HDMI-A-1\n"), Some("eDP-1")).as_deref(),
+            Some("DP-1")
+        );
+        assert_eq!(
+            choose(None, Some("HDMI-A-1\n"), Some("eDP-1")).as_deref(),
+            Some("HDMI-A-1")
+        );
+        assert_eq!(
+            choose(Some(" "), Some(""), Some("eDP-1")).as_deref(),
+            Some("eDP-1"),
+            "blank is unset"
+        );
         assert_eq!(choose(None, None, None), None);
         assert_eq!(monitor(None), Monitor::Primary);
         assert_eq!(monitor(Some("DP-1".into())), Monitor::Named("DP-1".into()));
@@ -90,26 +108,44 @@ mod tests {
 
     #[test]
     fn the_choice_is_saved_in_the_qt_bars_format() {
-        let dir = std::env::temp_dir().join(format!("talos-bar-screen-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("talos-bar-screen-test-{}", std::process::id()));
         let path = dir.join("talos-bar").join("screen");
         save_to(&path, "Virtual-1").expect("save");
         assert_eq!(std::fs::read_to_string(&path).expect("read"), "Virtual-1\n");
         // Read back the way `configured` reads it.
-        assert_eq!(choose(None, Some(&std::fs::read_to_string(&path).expect("read")), None).as_deref(), Some("Virtual-1"));
+        assert_eq!(
+            choose(
+                None,
+                Some(&std::fs::read_to_string(&path).expect("read")),
+                None
+            )
+            .as_deref(),
+            Some("Virtual-1")
+        );
         std::fs::remove_dir_all(&dir).expect("clean up");
     }
 
     #[test]
     fn it_goes_back_to_the_wanted_output_when_that_is_connected() {
         let list = |current: &str, names: &[&str]| -> Vec<Output> {
-            names.iter().map(|name| Output { name: (*name).to_owned(), current: *name == current }).collect()
+            names
+                .iter()
+                .map(|name| Output {
+                    name: (*name).to_owned(),
+                    current: *name == current,
+                })
+                .collect()
         };
         let both = list("Virtual-0", &["Virtual-0", "Virtual-1"]);
         assert_eq!(return_to(Some("Virtual-1"), &both), Some("Virtual-1"));
         assert_eq!(return_to(Some("Virtual-0"), &both), None, "already there");
         assert_eq!(return_to(Some("HDMI-A-1"), &both), None, "still gone: stay");
         assert_eq!(return_to(None, &both), None, "primary: the desktop decides");
-        assert_eq!(return_to(Some("Virtual-1"), &list("", &["Virtual-0", "Virtual-1"])), None, "not shown yet");
+        assert_eq!(
+            return_to(Some("Virtual-1"), &list("", &["Virtual-0", "Virtual-1"])),
+            None,
+            "not shown yet"
+        );
     }
-
 }

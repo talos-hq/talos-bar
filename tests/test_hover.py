@@ -79,7 +79,7 @@ def prop(obj: QObject, name: str) -> object:
 
 def number(obj: QObject, name: str) -> float:
     value = prop(obj, name)
-    assert isinstance(value, (int, float)), (name, value)
+    assert isinstance(value, int | float), (name, value)
     return float(value)
 
 
