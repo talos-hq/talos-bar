@@ -5,14 +5,16 @@ use crate::clock::{self, Cell};
 use crate::config::Config;
 use crate::disk::{self, Pressure, Scanner};
 use crate::feeds::{Cli, Feed, Job};
-use crate::layout;
 use crate::launch::Launcher;
+use crate::layout;
 use crate::panel::{self, Act, Agenda, Change, Editor, Line, Meeting, TaskLine, TaskList};
 use crate::screen::{self, Output};
 use crate::searchd::Status;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
-use kernal_api::gfx::{App, DockLength, Edge, Event, Frame, Key, Monitor, PanelOptions, PointerButton, Theme};
+use kernal_api::gfx::{
+    App, DockLength, Edge, Event, Frame, Key, Monitor, PanelOptions, PointerButton, Theme,
+};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -115,7 +117,8 @@ pub fn toggle_task(cli: &Cli, item: &TaskLine) -> Result<String, String> {
 /// checkbox, nested ones too, which the panel does not show). A new task is `add64`, which
 /// places it after the last task as the Qt bar's add does.
 pub fn edit_task(cli: &Cli, edit: &Edit) -> Result<String, String> {
-    let read = |cli: &Cli| cli(&["read"]).map(|raw| raw.strip_suffix('\n').unwrap_or(&raw).to_owned());
+    let read =
+        |cli: &Cli| cli(&["read"]).map(|raw| raw.strip_suffix('\n').unwrap_or(&raw).to_owned());
     if *edit == Edit::LoadFile {
         // Tasks.qml shows `read` without its trailing newline.
         return read(cli);
@@ -134,13 +137,19 @@ pub fn edit_task(cli: &Cli, edit: &Edit) -> Result<String, String> {
         let before = count(&read(cli)?);
         cli(&["add64", &panel::base64(text.as_bytes())])?;
         if count(&read(cli)?) != before + 1 {
-            return Err("tasks_cli add64 returned but TASKS.md does not have the new task".to_owned());
+            return Err(
+                "tasks_cli add64 returned but TASKS.md does not have the new task".to_owned(),
+            );
         }
         return Ok("saved: added".to_owned());
     }
     let (item, change, done) = match edit {
         Edit::Toggle(item) => {
-            let done = if item.check == Some(true) { "saved: reopened" } else { "saved: marked done" };
+            let done = if item.check == Some(true) {
+                "saved: reopened"
+            } else {
+                "saved: marked done"
+            };
             (item, Change::Toggle, done)
         }
         Edit::Retext(item, text) => (item, Change::Retext(text.clone()), "saved: edited"),
@@ -220,7 +229,12 @@ pub struct Bar {
 /// `TapHandler` on the whole bar), if any.
 pub fn right_click(events: &[Event]) -> Option<f32> {
     events.iter().rev().find_map(|event| match event {
-        Event::PointerButton { button: PointerButton::Secondary, pressed: false, x, .. } => Some(*x),
+        Event::PointerButton {
+            button: PointerButton::Secondary,
+            pressed: false,
+            x,
+            ..
+        } => Some(*x),
         _ => None,
     })
 }
@@ -241,7 +255,15 @@ pub fn toggle(open: Option<(Kind, f32)>, kind: Kind, x: f32) -> Option<(Kind, f3
 /// Whether `events` close the panel: Esc pressed in it, or the backend dismissing it.
 pub fn closes(events: &[Event]) -> bool {
     events.iter().any(|event| {
-        matches!(event, Event::PanelDismissed | Event::Key { key: Key::Escape, pressed: true, .. })
+        matches!(
+            event,
+            Event::PanelDismissed
+                | Event::Key {
+                    key: Key::Escape,
+                    pressed: true,
+                    ..
+                }
+        )
     })
 }
 
@@ -275,7 +297,10 @@ fn disk_lines(
     }
     for row in rows {
         let indent = "  ".repeat(row.depth.saturating_sub(1));
-        lines.push(Line::Pair(format!("{indent}{}", row.name), disk::human(row.bytes)));
+        lines.push(Line::Pair(
+            format!("{indent}{}", row.name),
+            disk::human(row.bytes),
+        ));
     }
     if running {
         lines.push(Line::Separator);
@@ -342,7 +367,15 @@ impl Bar {
                 };
                 // The notice takes the sync line's slot rather than adding one, so the rows do
                 // not move under the pointer between a click and its result.
-                let notice = if self.edit.running() { Some(if self.edit_verb == "load" { "loading…" } else { "saving…" }) } else { self.notice.as_deref() };
+                let notice = if self.edit.running() {
+                    Some(if self.edit_verb == "load" {
+                        "loading…"
+                    } else {
+                        "saving…"
+                    })
+                } else {
+                    self.notice.as_deref()
+                };
                 if let (Some(notice), Some(slot)) = (notice, lines.get_mut(1)) {
                     *slot = Line::Text(notice.to_owned());
                 }
@@ -351,9 +384,12 @@ impl Bar {
             Kind::Agenda => {
                 let (value, loading) = self.feeds.agenda.get();
                 let lines = match &value {
-                    Some(Ok(agenda)) => {
-                        panel::agenda_lines(agenda, self.config.panels.agenda_rows, self.epoch(), self.selected.as_ref())
-                    }
+                    Some(Ok(agenda)) => panel::agenda_lines(
+                        agenda,
+                        self.config.panels.agenda_rows,
+                        self.epoch(),
+                        self.selected.as_ref(),
+                    ),
                     Some(Err(err)) => panel::status_lines("Today's meetings", loading, Some(err)),
                     None => panel::status_lines("Today's meetings", loading, None),
                 };
@@ -366,10 +402,17 @@ impl Bar {
                 // the new one lands.
                 self.disk.refresh(&disk::root());
                 let (rows, running, error) = self.disk.peek();
-                (disk_lines(self.pressure, &rows, running, error.as_deref()), running)
+                (
+                    disk_lines(self.pressure, &rows, running, error.as_deref()),
+                    running,
+                )
             }
             Kind::World => {
-                let table = clock::table(self.now.unwrap_or_else(Utc::now), self.local, &self.config.clock.zones);
+                let table = clock::table(
+                    self.now.unwrap_or_else(Utc::now),
+                    self.local,
+                    &self.config.clock.zones,
+                );
                 (panel::world_lines(&table), false)
             }
         }
@@ -377,7 +420,10 @@ impl Bar {
 
     /// The clock in epoch seconds (Join's lead time).
     fn epoch(&self) -> f64 {
-        #[allow(clippy::cast_precision_loss, reason = "epoch seconds fit an f64 exactly")]
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "epoch seconds fit an f64 exactly"
+        )]
         let secs = self.now.unwrap_or_else(Utc::now).timestamp() as f64;
         secs
     }
@@ -391,9 +437,13 @@ impl Bar {
 
     /// Tasks.qml saves when its popup closes; so does the whole-file editor.
     fn save_file_if_edited(&mut self) {
-        if self.editor == Editor::File(true) && self.file_base.as_deref() != Some(self.draft.as_str()) {
+        if self.editor == Editor::File(true)
+            && self.file_base.as_deref() != Some(self.draft.as_str())
+        {
             if self.edit.running() {
-                eprintln!("talos-bar-rs: WARNING: TASKS.md edit not saved: another save is still running");
+                eprintln!(
+                    "talos-bar-rs: WARNING: TASKS.md edit not saved: another save is still running"
+                );
             }
             self.start_edit(Edit::SaveFile(self.draft.clone()));
         }
@@ -436,9 +486,15 @@ impl Bar {
             }
             Act::Add => return self.start_edit(Edit::Add(self.draft.clone())),
             Act::Save | Act::Remove => {
-                let Editor::On(Some(index)) = self.editor else { return };
+                let Editor::On(Some(index)) = self.editor else {
+                    return;
+                };
                 let Some(item) = self.top(index) else { return };
-                let edit = if act == Act::Save { Edit::Retext(item, self.draft.clone()) } else { Edit::Remove(item) };
+                let edit = if act == Act::Save {
+                    Edit::Retext(item, self.draft.clone())
+                } else {
+                    Edit::Remove(item)
+                };
                 return self.start_edit(edit);
             }
             Act::Select(row) => {
@@ -460,7 +516,9 @@ impl Bar {
 
     /// The tasks panel's `top[index]`, as last listed.
     fn top(&self, index: usize) -> Option<TaskLine> {
-        let Some(Ok(list)) = self.feeds.tasks.get().0 else { return None };
+        let Some(Ok(list)) = self.feeds.tasks.get().0 else {
+            return None;
+        };
         list.top.get(index).cloned()
     }
 
@@ -506,7 +564,9 @@ impl Bar {
                 }
                 return;
             }
-            if let ("save the file", Ok(_), Editor::File(true)) = (self.edit_verb, &result, &self.editor) {
+            if let ("save the file", Ok(_), Editor::File(true)) =
+                (self.edit_verb, &result, &self.editor)
+            {
                 self.file_base = Some(self.draft.clone());
             }
             let file = self.edit_verb == "save the file";
@@ -537,7 +597,9 @@ impl Bar {
             }
             self.wanted = Some(name);
         }
-        let Some(target) = screen::return_to(self.wanted.as_deref(), &self.outputs) else { return };
+        let Some(target) = screen::return_to(self.wanted.as_deref(), &self.outputs) else {
+            return;
+        };
         if self.moving.as_deref() == Some(target) {
             return;
         }
@@ -584,7 +646,9 @@ impl App for Bar {
         self.place(frame);
         self.poll_edit();
         // The cell's count stays fresh without the panel; the panel refreshes on open.
-        self.feeds.tasks.refresh_if_older(Duration::from_secs(self.config.panels.refresh_secs));
+        self.feeds
+            .tasks
+            .refresh_if_older(Duration::from_secs(self.config.panels.refresh_secs));
         let bookings = crate::feeds::bookings_cache_mtime();
         if bookings != self.bookings_seen {
             // A new payments snapshot: rerun the agenda now rather than at the next tick.
@@ -594,11 +658,23 @@ impl App for Bar {
         self.feeds.agenda.refresh_if_older(AGENDA_REFRESH);
         let agenda = panel::agenda_cell(self.feeds.agenda.get().0.as_ref());
         let fit = self.config.bar.fit;
-        let labels = clock::Labels { short: self.config.clock.short, explicit: &self.config.clock.labels };
+        let labels = clock::Labels {
+            short: self.config.clock.short,
+            explicit: &self.config.clock.labels,
+        };
         let now = self.now.unwrap_or_else(Utc::now);
-        let world = clock::world(now, self.local, &self.config.clock.zones, self.config.clock.seconds, labels);
+        let world = clock::world(
+            now,
+            self.local,
+            &self.config.clock.zones,
+            self.config.clock.seconds,
+            labels,
+        );
         if !self.warned && !world.bad.is_empty() {
-            eprintln!("talos-bar-rs: unknown time zones in config, skipped: {:?}", world.bad);
+            eprintln!(
+                "talos-bar-rs: unknown time zones in config, skipped: {:?}",
+                world.bad
+            );
         }
         self.warned = true;
         let status = self.status.lock().map_or(Status::Unknown, |s| *s).text();
@@ -641,7 +717,7 @@ impl App for Bar {
             let zone_widths: Vec<f32> = zone_texts.iter().map(|t| measure(t)).collect();
             // The last item has no spacing after it.
             let right = row.text_width(&status, size);
-                // Two buttons: the time (agenda) and the date (world clock).
+            // Two buttons: the time (agenda) and the date (world clock).
             let centre = measure(&time) + measure(&date) + 2.0 * BUTTON_PAD;
             // The agenda cell only gets what the clock zones leave: lay out without it, then
             // give it at most the free space, so it can never push a zone out.
@@ -668,17 +744,31 @@ impl App for Bar {
             // status and slack; a fit bar instead gets what the screen's edge leaves.
             let left_now = row.available_width() - right - spacing - AGENDA_SLACK;
             let free = if fit {
-                let rest = left + centre + zone_widths.iter().sum::<f32>() + right + 2.0 * MARGIN + AGENDA_SLACK;
+                let rest = left
+                    + centre
+                    + zone_widths.iter().sum::<f32>()
+                    + right
+                    + 2.0 * MARGIN
+                    + AGENDA_SLACK;
                 (edge - rest).min(AGENDA_CELL_MAX)
             } else {
                 left_now.min(AGENDA_CELL_MAX)
             };
             // A button's padding and the spacing after it come out of the budget.
             let budget = free - BUTTON_PAD - spacing;
-            let agenda_text = agenda.as_deref().and_then(|text| layout::truncate(text, budget, |t| row.text_width(t, size)));
-            let agenda_width = agenda_text.as_deref().map_or(0.0, |t| layout::item(row.text_width(t, size), spacing) + BUTTON_PAD);
+            let agenda_text = agenda
+                .as_deref()
+                .and_then(|text| layout::truncate(text, budget, |t| row.text_width(t, size)));
+            let agenda_width = agenda_text.as_deref().map_or(0.0, |t| {
+                layout::item(row.text_width(t, size), spacing) + BUTTON_PAD
+            });
             // Fit: everything, no gaps (the surface is resized to it after this frame).
-            content = left + centre + zone_widths.iter().sum::<f32>() + right + agenda_width + AGENDA_SLACK;
+            content = left
+                + centre
+                + zone_widths.iter().sum::<f32>()
+                + right
+                + agenda_width
+                + AGENDA_SLACK;
             row.space((left_now - agenda_width).max(0.0));
             if let Some(text) = &agenda_text {
                 let agenda_x = x(row);
@@ -695,7 +785,10 @@ impl App for Bar {
         if fit {
             // The frame's margin on both sides, rounded up so the last label never wraps.
             let wanted = (content + 2.0 * MARGIN).ceil() + 1.0;
-            if self.fit_asked.is_none_or(|asked| (asked - wanted).abs() >= 1.0) {
+            if self
+                .fit_asked
+                .is_none_or(|asked| (asked - wanted).abs() >= 1.0)
+            {
                 self.fit_asked = Some(wanted);
                 match frame.set_dock_length(DockLength::Fixed(wanted)) {
                     Ok(()) => eprintln!("talos-bar-rs: fit: bar length {wanted:.0} px"),
@@ -751,8 +844,17 @@ impl App for Bar {
             // Text wraps inside the panel's margins and the scroll bar's gutter.
             let inner = width - 2.0 * MARGIN - 12.0;
             let wraps = |text: &str| panel::wrapped(frame.text_width(text, size), inner);
-            let height = panel::height(&lines, frame.line_height(size), spacing, MARGIN, self.config.panels.max_height, wraps);
-            let options = PanelOptions::new(width, height).edge(Edge::Top).offset(panel_offset(x, width, screen));
+            let height = panel::height(
+                &lines,
+                frame.line_height(size),
+                spacing,
+                MARGIN,
+                self.config.panels.max_height,
+                wraps,
+            );
+            let options = PanelOptions::new(width, height)
+                .edge(Edge::Top)
+                .offset(panel_offset(x, width, screen));
             if let Err(err) = frame.show_panel(&options) {
                 if !self.panel_error {
                     eprintln!("talos-bar-rs: cannot open a panel here: {err}");
@@ -781,7 +883,9 @@ impl App for Bar {
         let mut acted = None;
         let size = self.text_size;
         let draft = &mut self.draft;
-        frame.scroll(height, |frame| acted = panel::draw(frame, &lines, size, draft));
+        frame.scroll(height, |frame| {
+            acted = panel::draw(frame, &lines, size, draft)
+        });
         if let Some(act) = acted {
             self.act(act);
             // A toggle's result, a selection's card or a closed panel: draw again soon.
@@ -792,7 +896,9 @@ impl App for Bar {
         }
         if kind == Kind::World {
             // Its seconds tick.
-            frame.request_repaint_after(layout::until_next_second(Utc::now().timestamp_subsec_nanos()));
+            frame.request_repaint_after(layout::until_next_second(
+                Utc::now().timestamp_subsec_nanos(),
+            ));
         }
     }
 }
@@ -814,12 +920,20 @@ mod tests {
         let open = toggle(None, Kind::Tasks, 50.0);
         assert_eq!(open, Some((Kind::Tasks, 50.0)));
         assert_eq!(toggle(open, Kind::Tasks, 50.0), None);
-        assert_eq!(toggle(open, Kind::Agenda, 400.0), Some((Kind::Agenda, 400.0)));
+        assert_eq!(
+            toggle(open, Kind::Agenda, 400.0),
+            Some((Kind::Agenda, 400.0))
+        );
     }
 
     #[test]
     fn esc_and_dismissal_close_other_input_does_not() {
-        let key = |key, pressed| Event::Key { key, pressed, repeat: false, modifiers: Modifiers::default() };
+        let key = |key, pressed| Event::Key {
+            key,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        };
         assert!(closes(&[key(Key::Escape, true)]));
         assert!(!closes(&[key(Key::Escape, false)]));
         assert!(!closes(&[key(Key::ArrowDown, true), Event::PointerLeft]));
@@ -844,7 +958,10 @@ mod tests {
 
     fn feeds(tasks_json: &'static str, cli: Cli) -> Feeds {
         Feeds {
-            tasks: Feed::new(Arc::new(move || Ok(tasks_json.to_owned())), panel::parse_tasks),
+            tasks: Feed::new(
+                Arc::new(move || Ok(tasks_json.to_owned())),
+                panel::parse_tasks,
+            ),
             agenda: Feed::new(Arc::new(|| Ok("{}".to_owned())), panel::parse_agenda),
             tasks_cli: cli,
             launch: crate::launch::tests::recording(&[], true).0,
@@ -856,7 +973,14 @@ mod tests {
     }
 
     fn bar(config: Config, feeds: Feeds) -> Bar {
-        Bar::new(config, Tz::America__Los_Angeles, Arc::new(Mutex::new(Status::Up { subscribers: 0 })), Theme::default(), Box::new(|| {}), feeds)
+        Bar::new(
+            config,
+            Tz::America__Los_Angeles,
+            Arc::new(Mutex::new(Status::Up { subscribers: 0 })),
+            Theme::default(),
+            Box::new(|| {}),
+            feeds,
+        )
     }
 
     /// The default config at the default width lays out every zone, in the widest state the
@@ -869,16 +993,29 @@ mod tests {
         let mut bar = bar(config, feeds(r#"{"open": 99, "synced": false}"#, no_cli()));
         bar.feeds.tasks.refresh();
         let _ = wait(|| bar.feeds.tasks.get().0);
-        assert_eq!(panel::tasks_cell(bar.feeds.tasks.get().0.as_ref()), "Tasks 99 •");
+        assert_eq!(
+            panel::tasks_cell(bar.feeds.tasks.get().0.as_ref()),
+            "Tasks 99 •"
+        );
         // 23:30 Sunday in Los Angeles: every configured zone is already on Monday.
-        bar.now = Some(DateTime::parse_from_rfc3339("2026-11-02T07:30:00Z").expect("time").with_timezone(&Utc));
+        bar.now = Some(
+            DateTime::parse_from_rfc3339("2026-11-02T07:30:00Z")
+                .expect("time")
+                .with_timezone(&Utc),
+        );
         let options = WindowOptions::new("talos-bar").size(width, crate::THICKNESS);
         // Painting needs an adapter; layout (all this test reads) runs before it, so a host
         // without one still answers.
         let _ = gfx::snapshot(&options, &mut bar);
         let (shown, laid_out) = bar.laid_out.expect("the bar laid out at least one frame");
-        assert_eq!(laid_out, zones, "every configured zone is valid and not the local one");
-        assert_eq!(shown, zones, "only {shown} of {zones} zones fit at {width} px");
+        assert_eq!(
+            laid_out, zones,
+            "every configured zone is valid and not the local one"
+        );
+        assert_eq!(
+            shown, zones,
+            "only {shown} of {zones} zones fit at {width} px"
+        );
     }
 
     /// The agenda cell is laid out from what the zones leave, so at 1280 px it can never cost a
@@ -895,7 +1032,11 @@ mod tests {
             bar.feeds.agenda.refresh();
             let _ = wait(|| bar.feeds.tasks.get().0);
             let _ = wait(|| bar.feeds.agenda.get().0);
-            bar.now = Some(DateTime::parse_from_rfc3339("2026-11-02T07:30:00Z").expect("time").with_timezone(&Utc));
+            bar.now = Some(
+                DateTime::parse_from_rfc3339("2026-11-02T07:30:00Z")
+                    .expect("time")
+                    .with_timezone(&Utc),
+            );
             let options = WindowOptions::new("talos-bar").size(width, crate::THICKNESS);
             let _ = gfx::snapshot(&options, &mut bar);
             let (shown, zones) = bar.laid_out.expect("laid out");
@@ -905,15 +1046,24 @@ mod tests {
         assert_eq!(none, None, "no next meeting, no cell");
         let long = r#"{"next_label": "10:00 AM", "next": {"title": "Quarterly planning review with the whole extended leadership team and every partner org, part 2 of 3", "status": "upcoming"}}"#;
         let (with, _, cell) = shown(long, 1280.0);
-        eprintln!("1280 px: zones {without} of {zones} without the agenda cell, {with} with it; cell {cell:?}");
+        eprintln!(
+            "1280 px: zones {without} of {zones} without the agenda cell, {with} with it; cell {cell:?}"
+        );
         assert_eq!(without, zones);
-        assert!(with >= without, "the agenda cell cost {} zone(s)", without - with);
+        assert!(
+            with >= without,
+            "the agenda cell cost {} zone(s)",
+            without - with
+        );
         // Wider, the cell appears, cut to its budget, and still costs nothing.
         let (wide, _, cell) = shown(long, 1600.0);
         eprintln!("1600 px: zones {wide} of {zones} with the agenda cell; cell {cell:?}");
         assert_eq!(wide, zones);
         let cell = cell.expect("room for the cell at 1600 px");
-        assert!(cell.starts_with("10:00 AM · Quarterly") && cell.ends_with('…'), "{cell}");
+        assert!(
+            cell.starts_with("10:00 AM · Quarterly") && cell.ends_with('…'),
+            "{cell}"
+        );
     }
 
     const LIST: &str = r#"{"open": 1, "top": [{"text": "ship it", "check": false}, {"text": "note", "check": null}]}"#;
@@ -924,10 +1074,15 @@ mod tests {
             let mut file = file.lock().expect("file");
             match (args, save) {
                 (["read"], _) => Ok(format!("{file}\n")),
-                (["save64", _], "fail") => Err("tasks_cli exited with exit status: 1: Traceback".to_owned()),
+                (["save64", _], "fail") => {
+                    Err("tasks_cli exited with exit status: 1: Traceback".to_owned())
+                }
                 (["save64", _], "ignore") => Ok(String::new()),
                 (["save64", b64], _) => {
-                    assert_eq!(*b64, panel::base64("# T\n- [x] ship it\n- note\n".as_bytes()));
+                    assert_eq!(
+                        *b64,
+                        panel::base64("# T\n- [x] ship it\n- note\n".as_bytes())
+                    );
                     *file = "# T\n- [x] ship it\n- note\n".to_owned();
                     Ok(String::new())
                 }
@@ -940,20 +1095,31 @@ mod tests {
     fn toggling_saves_the_whole_file_and_proves_it_landed() {
         let file = Arc::new(Mutex::new("# T\n- [ ] ship it\n- note\n".to_owned()));
         let cli = fake_cli(Arc::clone(&file), "ok");
-        let item = TaskLine { text: "ship it".into(), check: Some(false) };
+        let item = TaskLine {
+            text: "ship it".into(),
+            check: Some(false),
+        };
         assert_eq!(toggle_task(&cli, &item), Ok("saved: marked done".into()));
         assert_eq!(*file.lock().expect("file"), "# T\n- [x] ship it\n- note\n");
     }
 
     #[test]
     fn a_failed_or_silent_save_is_reported_not_pretended() {
-        let item = TaskLine { text: "ship it".into(), check: Some(false) };
+        let item = TaskLine {
+            text: "ship it".into(),
+            check: Some(false),
+        };
         let file = Arc::new(Mutex::new("# T\n- [ ] ship it\n- note\n".to_owned()));
         let err = toggle_task(&fake_cli(Arc::clone(&file), "fail"), &item).expect_err("fails");
         assert!(err.contains("exit status: 1"), "{err}");
-        let err = toggle_task(&fake_cli(Arc::clone(&file), "ignore"), &item).expect_err("did not land");
+        let err =
+            toggle_task(&fake_cli(Arc::clone(&file), "ignore"), &item).expect_err("did not land");
         assert!(err.contains("does not have the edit"), "{err}");
-        assert_eq!(*file.lock().expect("file"), "# T\n- [ ] ship it\n- note\n", "unchanged");
+        assert_eq!(
+            *file.lock().expect("file"),
+            "# T\n- [ ] ship it\n- note\n",
+            "unchanged"
+        );
     }
 
     #[test]
@@ -965,19 +1131,39 @@ mod tests {
         bar.toggle(1); // the bullet: inert at the panel, and toggle_line refuses it too
         wait(|| (!bar.edit.running()).then_some(()));
         bar.poll_edit();
-        assert!(bar.notice.as_deref().is_some_and(|n| n.contains("not a checkbox")), "{:?}", bar.notice);
+        assert!(
+            bar.notice
+                .as_deref()
+                .is_some_and(|n| n.contains("not a checkbox")),
+            "{:?}",
+            bar.notice
+        );
         let rows_before = bar.panel_lines(Kind::Tasks).0.len();
         bar.toggle(0);
         let (lines, _) = bar.panel_lines(Kind::Tasks);
-        assert_eq!(lines.len(), rows_before, "the notice does not move the rows");
+        assert_eq!(
+            lines.len(),
+            rows_before,
+            "the notice does not move the rows"
+        );
         if bar.edit.running() {
             assert_eq!(lines[1], Line::Text("saving…".into()));
         }
         wait(|| (!bar.edit.running()).then_some(()));
         bar.poll_edit();
         let (lines, _) = bar.panel_lines(Kind::Tasks);
-        assert!(matches!(&lines[1], Line::Text(t) if t.starts_with("could not toggle:") && t.contains("exit status: 1")), "{lines:?}");
-        assert!(lines.contains(&Line::Row { text: "[ ] ship it".into(), current: false, act: Some(Act::Toggle(0)) }), "still open");
+        assert!(
+            matches!(&lines[1], Line::Text(t) if t.starts_with("could not toggle:") && t.contains("exit status: 1")),
+            "{lines:?}"
+        );
+        assert!(
+            lines.contains(&Line::Row {
+                text: "[ ] ship it".into(),
+                current: false,
+                act: Some(Act::Toggle(0))
+            }),
+            "still open"
+        );
     }
 
     fn unbase64(text: &str) -> String {
@@ -987,7 +1173,12 @@ mod tests {
             let v = ABC.iter().position(|a| *a == c).expect("base64");
             bits.extend((0..6).rev().map(|i| u8::from((v >> i) & 1 == 1)));
         }
-        let bytes: Vec<u8> = bits.as_chunks::<8>().0.iter().map(|b| b.iter().fold(0u8, |n, bit| n << 1 | bit)).collect();
+        let bytes: Vec<u8> = bits
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| b.iter().fold(0u8, |n, bit| n << 1 | bit))
+            .collect();
         String::from_utf8(bytes).expect("utf8")
     }
 
@@ -1006,7 +1197,10 @@ mod tests {
                 ["add64", b64] => {
                     let text = unbase64(b64);
                     let mut lines: Vec<String> = file.split('\n').map(str::to_owned).collect();
-                    let at = lines.iter().rposition(|l| l.trim_start().starts_with("- [")).map_or(lines.len(), |i| i + 1);
+                    let at = lines
+                        .iter()
+                        .rposition(|l| l.trim_start().starts_with("- ["))
+                        .map_or(lines.len(), |i| i + 1);
                     lines.insert(at, format!("- [ ] {text}"));
                     *file = lines.join("\n");
                     Ok(String::new())
@@ -1022,35 +1216,109 @@ mod tests {
         let file = Arc::new(Mutex::new(original.to_owned()));
         let cli = script_cli(Arc::clone(&file), false);
         let get = || file.lock().expect("file").clone();
-        assert_eq!(edit_task(&cli, &Edit::Add("  buy milk \n".into())), Ok("saved: added".into()));
-        assert_eq!(get(), "# Tasks\n\n- [ ] ship it\n- note\n- [x] done thing\n- [ ] buy milk\n\nfooter");
-        let milk = TaskLine { text: "buy milk".into(), check: Some(false) };
-        assert_eq!(edit_task(&cli, &Edit::Retext(milk, "buy oat milk".into())), Ok("saved: edited".into()));
+        assert_eq!(
+            edit_task(&cli, &Edit::Add("  buy milk \n".into())),
+            Ok("saved: added".into())
+        );
+        assert_eq!(
+            get(),
+            "# Tasks\n\n- [ ] ship it\n- note\n- [x] done thing\n- [ ] buy milk\n\nfooter"
+        );
+        let milk = TaskLine {
+            text: "buy milk".into(),
+            check: Some(false),
+        };
+        assert_eq!(
+            edit_task(&cli, &Edit::Retext(milk, "buy oat milk".into())),
+            Ok("saved: edited".into())
+        );
         assert!(get().contains("\n- [ ] buy oat milk\n"), "{}", get());
-        let note = TaskLine { text: "note".into(), check: None };
-        assert_eq!(edit_task(&cli, &Edit::Retext(note, "a note".into())), Ok("saved: edited".into()));
-        assert!(get().contains("\n- a note\n"), "plain bullets keep their marker");
-        let done = TaskLine { text: "done thing".into(), check: Some(true) };
-        assert_eq!(edit_task(&cli, &Edit::Retext(done, "done, renamed".into())), Ok("saved: edited".into()));
-        assert!(get().contains("\n- [x] done, renamed\n"), "the checkbox is kept");
+        let note = TaskLine {
+            text: "note".into(),
+            check: None,
+        };
+        assert_eq!(
+            edit_task(&cli, &Edit::Retext(note, "a note".into())),
+            Ok("saved: edited".into())
+        );
+        assert!(
+            get().contains("\n- a note\n"),
+            "plain bullets keep their marker"
+        );
+        let done = TaskLine {
+            text: "done thing".into(),
+            check: Some(true),
+        };
+        assert_eq!(
+            edit_task(&cli, &Edit::Retext(done, "done, renamed".into())),
+            Ok("saved: edited".into())
+        );
+        assert!(
+            get().contains("\n- [x] done, renamed\n"),
+            "the checkbox is kept"
+        );
         // Every change reverted through the same seam: byte-identical.
-        let oat = TaskLine { text: "buy oat milk".into(), check: Some(false) };
-        assert_eq!(edit_task(&cli, &Edit::Remove(oat.clone())), Ok("saved: removed".into()));
-        edit_task(&cli, &Edit::Retext(TaskLine { text: "a note".into(), check: None }, "note".into())).expect("revert");
-        edit_task(&cli, &Edit::Retext(TaskLine { text: "done, renamed".into(), check: Some(true) }, "done thing".into())).expect("revert");
+        let oat = TaskLine {
+            text: "buy oat milk".into(),
+            check: Some(false),
+        };
+        assert_eq!(
+            edit_task(&cli, &Edit::Remove(oat.clone())),
+            Ok("saved: removed".into())
+        );
+        edit_task(
+            &cli,
+            &Edit::Retext(
+                TaskLine {
+                    text: "a note".into(),
+                    check: None,
+                },
+                "note".into(),
+            ),
+        )
+        .expect("revert");
+        edit_task(
+            &cli,
+            &Edit::Retext(
+                TaskLine {
+                    text: "done, renamed".into(),
+                    check: Some(true),
+                },
+                "done thing".into(),
+            ),
+        )
+        .expect("revert");
         assert_eq!(get(), original);
         // A stale pick is refused, not applied elsewhere.
         let err = edit_task(&cli, &Edit::Remove(oat)).expect_err("gone");
         assert!(err.contains("no longer a top-level task"), "{err}");
-        assert!(edit_task(&cli, &Edit::Add("  ".into())).is_err(), "empty text never reaches the script");
-        assert!(edit_task(&cli, &Edit::Retext(TaskLine { text: "ship it".into(), check: Some(false) }, " ".into())).is_err());
+        assert!(
+            edit_task(&cli, &Edit::Add("  ".into())).is_err(),
+            "empty text never reaches the script"
+        );
+        assert!(
+            edit_task(
+                &cli,
+                &Edit::Retext(
+                    TaskLine {
+                        text: "ship it".into(),
+                        check: Some(false)
+                    },
+                    " ".into()
+                )
+            )
+            .is_err()
+        );
         assert_eq!(get(), original);
     }
 
     #[test]
     fn a_failing_script_is_shown_in_the_panel_and_keeps_the_draft() {
         let file = Arc::new(Mutex::new("# T\n- [ ] ship it\n- note".to_owned()));
-        let mut bar = bar(Config::default(), feeds(LIST, script_cli(Arc::clone(&file), true)));
+        let mut bar = bar(
+            Config::default(),
+            feeds(LIST, script_cli(Arc::clone(&file), true)),
+        );
         bar.feeds.tasks.refresh();
         let _ = wait(|| bar.feeds.tasks.get().0);
         bar.draft = "new thing".into();
@@ -1058,25 +1326,41 @@ mod tests {
         wait(|| (!bar.edit.running()).then_some(()));
         bar.poll_edit();
         let (lines, _) = bar.panel_lines(Kind::Tasks);
-        assert!(matches!(&lines[1], Line::Text(t) if t.starts_with("could not add:") && t.contains("exit status: 1")), "{lines:?}");
+        assert!(
+            matches!(&lines[1], Line::Text(t) if t.starts_with("could not add:") && t.contains("exit status: 1")),
+            "{lines:?}"
+        );
         assert_eq!(bar.draft, "new thing", "the text survives a failed add");
         // Edit mode: pick, then a failed remove keeps the pick.
         bar.act(Act::EditMode(true));
         bar.act(Act::Pick(0));
-        assert_eq!((bar.editor.clone(), bar.draft.as_str()), (Editor::On(Some(0)), "ship it"));
+        assert_eq!(
+            (bar.editor.clone(), bar.draft.as_str()),
+            (Editor::On(Some(0)), "ship it")
+        );
         bar.act(Act::Remove);
         wait(|| (!bar.edit.running()).then_some(()));
         bar.poll_edit();
         let (lines, _) = bar.panel_lines(Kind::Tasks);
-        assert!(matches!(&lines[1], Line::Text(t) if t.starts_with("could not remove:")), "{lines:?}");
+        assert!(
+            matches!(&lines[1], Line::Text(t) if t.starts_with("could not remove:")),
+            "{lines:?}"
+        );
         assert_eq!(bar.editor, Editor::On(Some(0)));
-        assert_eq!(*file.lock().expect("file"), "# T\n- [ ] ship it\n- note", "nothing written");
+        assert_eq!(
+            *file.lock().expect("file"),
+            "# T\n- [ ] ship it\n- note",
+            "nothing written"
+        );
     }
 
     #[test]
     fn a_landed_edit_clears_the_field_and_the_pick() {
         let file = Arc::new(Mutex::new("# T\n- [ ] ship it\n- note".to_owned()));
-        let mut bar = bar(Config::default(), feeds(LIST, script_cli(Arc::clone(&file), false)));
+        let mut bar = bar(
+            Config::default(),
+            feeds(LIST, script_cli(Arc::clone(&file), false)),
+        );
         bar.feeds.tasks.refresh();
         let _ = wait(|| bar.feeds.tasks.get().0);
         bar.act(Act::EditMode(true));
@@ -1085,8 +1369,14 @@ mod tests {
         bar.act(Act::Save);
         wait(|| (!bar.edit.running()).then_some(()));
         bar.poll_edit();
-        assert_eq!((bar.editor.clone(), bar.draft.as_str()), (Editor::On(None), ""));
-        assert_eq!(*file.lock().expect("file"), "# T\n- [ ] ship it today\n- note");
+        assert_eq!(
+            (bar.editor.clone(), bar.draft.as_str()),
+            (Editor::On(None), "")
+        );
+        assert_eq!(
+            *file.lock().expect("file"),
+            "# T\n- [ ] ship it today\n- note"
+        );
         assert_eq!(bar.notice.as_deref(), Some("saved: edited"));
     }
 
@@ -1099,28 +1389,51 @@ mod tests {
     #[test]
     fn the_whole_file_editor_loads_saves_and_proves_it_landed() {
         let file = Arc::new(Mutex::new("# T\n- [ ] ship it\n- note".to_owned()));
-        let mut bar = bar(Config::default(), feeds(LIST, script_cli(Arc::clone(&file), false)));
+        let mut bar = bar(
+            Config::default(),
+            feeds(LIST, script_cli(Arc::clone(&file), false)),
+        );
         bar.feeds.tasks.refresh();
         let _ = wait(|| bar.feeds.tasks.get().0);
         bar.open = Some((Kind::Tasks, 0.0));
         bar.act(Act::EditFile);
         assert_eq!(bar.editor, Editor::File(false));
-        assert!(bar.panel_lines(Kind::Tasks).0.contains(&Line::Text("loading…".into())));
+        assert!(
+            bar.panel_lines(Kind::Tasks)
+                .0
+                .contains(&Line::Text("loading…".into()))
+        );
         settle(&mut bar);
-        assert_eq!((bar.editor.clone(), bar.draft.as_str()), (Editor::File(true), "# T\n- [ ] ship it\n- note"));
-        assert!(bar.panel_lines(Kind::Tasks).0.contains(&Line::Area { rows: panel::FILE_ROWS }));
-        bar.draft.push_str("\n\n## Later\n- [ ] free text, any shape");
+        assert_eq!(
+            (bar.editor.clone(), bar.draft.as_str()),
+            (Editor::File(true), "# T\n- [ ] ship it\n- note")
+        );
+        assert!(bar.panel_lines(Kind::Tasks).0.contains(&Line::Area {
+            rows: panel::FILE_ROWS
+        }));
+        bar.draft
+            .push_str("\n\n## Later\n- [ ] free text, any shape");
         bar.act(Act::SaveFile);
         settle(&mut bar);
         assert_eq!(bar.notice.as_deref(), Some("saved"));
-        assert_eq!(bar.editor, Editor::File(true), "saving keeps the editor open");
-        assert_eq!(*file.lock().expect("file"), "# T\n- [ ] ship it\n- note\n\n## Later\n- [ ] free text, any shape");
+        assert_eq!(
+            bar.editor,
+            Editor::File(true),
+            "saving keeps the editor open"
+        );
+        assert_eq!(
+            *file.lock().expect("file"),
+            "# T\n- [ ] ship it\n- note\n\n## Later\n- [ ] free text, any shape"
+        );
     }
 
     #[test]
     fn closing_the_file_editor_saves_an_unsaved_edit_as_tasks_qml_does() {
         let file = Arc::new(Mutex::new("# T".to_owned()));
-        let mut bar = bar(Config::default(), feeds(LIST, script_cli(Arc::clone(&file), false)));
+        let mut bar = bar(
+            Config::default(),
+            feeds(LIST, script_cli(Arc::clone(&file), false)),
+        );
         bar.open = Some((Kind::Tasks, 0.0));
         bar.act(Act::EditFile);
         settle(&mut bar);
@@ -1140,15 +1453,24 @@ mod tests {
         bar.act(Act::EditFile);
         settle(&mut bar);
         assert_eq!(bar.editor, Editor::Off);
-        assert_eq!(bar.notice.as_deref(), Some("could not load: not in this test"));
+        assert_eq!(
+            bar.notice.as_deref(),
+            Some("could not load: not in this test")
+        );
         let file = Arc::new(Mutex::new("# T".to_owned()));
-        let mut bar = super::tests::bar(Config::default(), feeds(LIST, script_cli(Arc::clone(&file), true)));
+        let mut bar = super::tests::bar(
+            Config::default(),
+            feeds(LIST, script_cli(Arc::clone(&file), true)),
+        );
         bar.act(Act::EditFile);
         settle(&mut bar);
         bar.draft = "# T\nx".into();
         bar.act(Act::SaveFile);
         settle(&mut bar);
-        assert_eq!(bar.notice.as_deref(), Some("could not save the file: tasks_cli exited with exit status: 1"));
+        assert_eq!(
+            bar.notice.as_deref(),
+            Some("could not save the file: tasks_cli exited with exit status: 1")
+        );
         assert_eq!(bar.draft, "# T\nx", "the text survives a failed save");
     }
 
@@ -1160,7 +1482,13 @@ mod tests {
         let mut bar = bar(Config::default(), feeds);
         bar.open = Some((Kind::Tasks, 0.0));
         bar.act(Act::Open(panel::TASKS_WEB.into()));
-        assert_eq!(*log.lock().expect("log"), [["xdg-open", "https://github.com/zackees/tasks/blob/main/TASKS.md"]]);
+        assert_eq!(
+            *log.lock().expect("log"),
+            [[
+                "xdg-open",
+                "https://github.com/zackees/tasks/blob/main/TASKS.md"
+            ]]
+        );
         assert_eq!(bar.open, None);
     }
 
@@ -1186,50 +1514,103 @@ mod tests {
         bar.open_kind(Kind::Agenda, 300.0);
         let _ = wait(|| bar.feeds.agenda.get().0);
         let (lines, _) = bar.panel_lines(Kind::Agenda);
-        let select = lines.iter().find_map(|l| match l {
-            Line::Row { act: Some(act @ Act::Select(_)), .. } => Some(act.clone()),
-            _ => None,
-        }).expect("a selectable row");
+        let select = lines
+            .iter()
+            .find_map(|l| match l {
+                Line::Row {
+                    act: Some(act @ Act::Select(_)),
+                    ..
+                } => Some(act.clone()),
+                _ => None,
+            })
+            .expect("a selectable row");
         bar.act(select);
-        assert_eq!(bar.selected.as_ref().map(|m| m.title.as_str()), Some("Sync"));
+        assert_eq!(
+            bar.selected.as_ref().map(|m| m.title.as_str()),
+            Some("Sync")
+        );
         assert!(bar.open.is_some(), "selecting keeps the panel open");
         let (lines, _) = bar.panel_lines(Kind::Agenda);
-        let card = lines.iter().position(|l| *l == Line::Heading("Sync".into())).expect("details card");
-        assert!(lines[card..].contains(&Line::Buttons(vec![("ann@example.com".into(), Act::Open("mailto:ann@example.com".into()))])));
-        let join = lines[card..].iter().find_map(|l| match l {
-            Line::Buttons(b) if b[0].0 == "Join Zoom meeting" => Some(b[0].1.clone()),
-            _ => None,
-        }).expect("card join");
+        let card = lines
+            .iter()
+            .position(|l| *l == Line::Heading("Sync".into()))
+            .expect("details card");
+        assert!(lines[card..].contains(&Line::Buttons(vec![(
+            "ann@example.com".into(),
+            Act::Open("mailto:ann@example.com".into())
+        )])));
+        let join = lines[card..]
+            .iter()
+            .find_map(|l| match l {
+                Line::Buttons(b) if b[0].0 == "Join Zoom meeting" => Some(b[0].1.clone()),
+                _ => None,
+            })
+            .expect("card join");
         bar.act(join);
         assert_eq!(bar.open, None, "a launch closes the panel");
         assert_eq!(bar.selected, None);
         bar.open_kind(Kind::Agenda, 300.0);
         bar.act(Act::OpenCalendar);
-        assert_eq!(*log.lock().expect("log"), [
-            // No Zoom app (the recording launcher said so): the web link, as the glue blanks join_url.
-            vec!["xdg-open".to_owned(), "https://zoom.us/j/123456789".to_owned()],
-            vec!["kioclient".to_owned(), "exec".to_owned(), "org.kde.korganizer.desktop".to_owned()],
-        ]);
+        assert_eq!(
+            *log.lock().expect("log"),
+            [
+                // No Zoom app (the recording launcher said so): the web link, as the glue blanks join_url.
+                vec![
+                    "xdg-open".to_owned(),
+                    "https://zoom.us/j/123456789".to_owned()
+                ],
+                vec![
+                    "kioclient".to_owned(),
+                    "exec".to_owned(),
+                    "org.kde.korganizer.desktop".to_owned()
+                ],
+            ]
+        );
     }
 
     #[test]
     fn the_disk_panel_prints_totals_rows_and_state() {
-        let pressure = Some(Pressure { total: 1_000, free: 50 });
+        let pressure = Some(Pressure {
+            total: 1_000,
+            free: 50,
+        });
         let rows = vec![
-            disk::Row { depth: 1, name: "/home".to_owned(), bytes: 800 },
-            disk::Row { depth: 2, name: "/home/video".to_owned(), bytes: 600 },
+            disk::Row {
+                depth: 1,
+                name: "/home".to_owned(),
+                bytes: 800,
+            },
+            disk::Row {
+                depth: 2,
+                name: "/home/video".to_owned(),
+                bytes: 600,
+            },
         ];
         let lines = disk_lines(pressure, &rows, false, None);
         assert_eq!(lines[0], Line::Heading("Disk".to_owned()));
-        assert_eq!(lines[1], Line::Text("950 B used of 1000 B · 50 B free".to_owned()));
+        assert_eq!(
+            lines[1],
+            Line::Text("950 B used of 1000 B · 50 B free".to_owned())
+        );
         assert_eq!(lines[2], Line::Pair("/home".to_owned(), "800 B".to_owned()));
-        assert_eq!(lines[3], Line::Pair("  /home/video".to_owned(), "600 B".to_owned()));
+        assert_eq!(
+            lines[3],
+            Line::Pair("  /home/video".to_owned(), "600 B".to_owned())
+        );
         assert!(lines.contains(&Line::Text("read-only: nothing is deleted here".to_owned())));
 
         // Before the first scan lands there is nothing to show but the wait.
         let pending = disk_lines(None, &[], true, None);
-        assert!(pending.iter().any(|line| *line == Line::Text("scanning…".to_owned())));
+        assert!(
+            pending
+                .iter()
+                .any(|line| *line == Line::Text("scanning…".to_owned()))
+        );
         let failed = disk_lines(None, &[], false, None);
-        assert!(failed.iter().any(|line| *line == Line::Text("nothing above 64.0 MiB".to_owned())));
+        assert!(
+            failed
+                .iter()
+                .any(|line| *line == Line::Text("nothing above 64.0 MiB".to_owned()))
+        );
     }
 }

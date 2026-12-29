@@ -18,7 +18,9 @@ use std::path::PathBuf;
 const SIZE: (f32, f32) = (640.0, 400.0);
 
 fn usage() -> ! {
-    eprintln!("usage: talos-popover [--endpoint E] [--at X,Y] [--oneshot] [--query TEXT] [--screenshot PNG]");
+    eprintln!(
+        "usage: talos-popover [--endpoint E] [--at X,Y] [--oneshot] [--query TEXT] [--screenshot PNG]"
+    );
     std::process::exit(2);
 }
 
@@ -32,7 +34,9 @@ fn placement(at: Option<(f32, f32)>, support: Support) -> Placement {
     match (at, support) {
         (Some((x, y)), Support::Supported | Support::BestEffort) => {
             if support == Support::BestEffort {
-                eprintln!("talos-popover: absolute placement is best effort; the compositor may ignore it");
+                eprintln!(
+                    "talos-popover: absolute placement is best effort; the compositor may ignore it"
+                );
             }
             Placement::At { x, y }
         }
@@ -53,7 +57,13 @@ struct Args {
 }
 
 fn parse_args(mut args: impl Iterator<Item = String>) -> Option<Args> {
-    let mut parsed = Args { endpoint: String::new(), at: None, oneshot: false, query: String::new(), screenshot: None };
+    let mut parsed = Args {
+        endpoint: String::new(),
+        at: None,
+        oneshot: false,
+        query: String::new(),
+        screenshot: None,
+    };
     let mut endpoint = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -87,7 +97,10 @@ fn client(endpoint: &str) -> source::Searchd {
 }
 
 fn open(args: &Args, query: String) {
-    if let Err(err) = gfx::run(window(args.at), view::Popover::new(client(&args.endpoint), query)) {
+    if let Err(err) = gfx::run(
+        window(args.at),
+        view::Popover::new(client(&args.endpoint), query),
+    ) {
         eprintln!("talos-popover: {err}");
         std::process::exit(1);
     }
@@ -123,10 +136,11 @@ fn main() {
 /// Wait for searchd's `show`, open a popover with an empty query, repeat. searchd owns the
 /// hotkey; this process never registers one.
 fn resident(args: &Args) -> ! {
-    let endpoint = kernal_api::platform::ipc::Endpoint::new(args.endpoint.clone()).unwrap_or_else(|err| {
-        eprintln!("talos-popover: bad endpoint: {err}");
-        std::process::exit(2);
-    });
+    let endpoint =
+        kernal_api::platform::ipc::Endpoint::new(args.endpoint.clone()).unwrap_or_else(|err| {
+            eprintln!("talos-popover: bad endpoint: {err}");
+            std::process::exit(2);
+        });
     let (shows, show) = std::sync::mpsc::channel();
     std::thread::spawn(move || source::subscribe_forever(&endpoint, &shows));
     loop {
@@ -150,7 +164,16 @@ mod tests {
 
     #[test]
     fn flags_parse() {
-        let parsed = args(&["--oneshot", "--query", "fire", "--screenshot", "/x.png", "--endpoint", "e"]).expect("args");
+        let parsed = args(&[
+            "--oneshot",
+            "--query",
+            "fire",
+            "--screenshot",
+            "/x.png",
+            "--endpoint",
+            "e",
+        ])
+        .expect("args");
         assert!(parsed.oneshot);
         assert_eq!(parsed.query, "fire");
         assert_eq!(parsed.screenshot, Some(PathBuf::from("/x.png")));
@@ -165,8 +188,14 @@ mod tests {
     fn at_parses_and_respects_capability() {
         assert_eq!(parse_at("10, 20"), Some((10.0, 20.0)));
         assert_eq!(parse_at("10"), None);
-        assert_eq!(placement(Some((1.0, 2.0)), Support::BestEffort), Placement::At { x: 1.0, y: 2.0 });
-        assert_eq!(placement(Some((1.0, 2.0)), Support::Unsupported), Placement::Centered);
+        assert_eq!(
+            placement(Some((1.0, 2.0)), Support::BestEffort),
+            Placement::At { x: 1.0, y: 2.0 }
+        );
+        assert_eq!(
+            placement(Some((1.0, 2.0)), Support::Unsupported),
+            Placement::Centered
+        );
         assert_eq!(placement(None, Support::Supported), Placement::Centered);
     }
 }

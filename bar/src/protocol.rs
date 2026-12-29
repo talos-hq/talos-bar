@@ -202,20 +202,33 @@ pub fn parse_state(raw: &str) -> Result<RemoteState, String> {
     if !matches!(state.actor.role.as_str(), "owner" | "instructor") {
         return Err(format!("invalid actor.role {:?}", state.actor.role));
     }
-    if state.actor.slug.is_empty() || state.actor.display_name.is_empty() || state.actor.tz.is_empty() {
+    if state.actor.slug.is_empty()
+        || state.actor.display_name.is_empty()
+        || state.actor.tz.is_empty()
+    {
         return Err("actor identity fields required".to_owned());
     }
     if !is_hex_color(&state.actor.accent_color) {
-        return Err(format!("invalid actor.accent_color {:?}", state.actor.accent_color));
+        return Err(format!(
+            "invalid actor.accent_color {:?}",
+            state.actor.accent_color
+        ));
     }
-    if !matches!(state.agenda.source_status.as_str(), "ok" | "calendar_degraded" | "offline") {
-        return Err(format!("invalid agenda.source_status {:?}", state.agenda.source_status));
+    if !matches!(
+        state.agenda.source_status.as_str(),
+        "ok" | "calendar_degraded" | "offline"
+    ) {
+        return Err(format!(
+            "invalid agenda.source_status {:?}",
+            state.agenda.source_status
+        ));
     }
     Ok(state)
 }
 
 pub fn check_compatibility(state: &RemoteState, current_client_version: &str) -> Compatibility {
-    let major_incompatible = schema_major(&state.schema_version).is_none_or(|m| m > SUPPORTED_MAJOR);
+    let major_incompatible =
+        schema_major(&state.schema_version).is_none_or(|m| m > SUPPORTED_MAJOR);
     let cur = parse_semver(current_client_version).unwrap_or((0, 0, 0));
     let (below_min, rec_newer, explicit_req, rec, rel, mut reason) = match &state.client_update {
         Some(cu) => (
@@ -226,13 +239,23 @@ pub fn check_compatibility(state: &RemoteState, current_client_version: &str) ->
             cu.release_url.clone(),
             cu.reason.clone(),
         ),
-        None => (false, false, false, String::new(), String::new(), String::new()),
+        None => (
+            false,
+            false,
+            false,
+            String::new(),
+            String::new(),
+            String::new(),
+        ),
     };
     let update_required = major_incompatible || below_min || explicit_req;
     let update_available = update_required || rec_newer;
     if reason.is_empty() {
         if major_incompatible {
-            reason = format!("Server schema {} requires a newer Talos Bar binary.", state.schema_version);
+            reason = format!(
+                "Server schema {} requires a newer Talos Bar binary.",
+                state.schema_version
+            );
         } else if below_min && let Some(cu) = &state.client_update {
             reason = format!(
                 "Server requires Talos Bar >= {} (running {current_client_version}).",
@@ -255,11 +278,26 @@ mod tests {
     use super::*;
 
     const FIXTURES: [(&str, &str); 5] = [
-        ("owner_full", include_str!("../../protocol/fixtures/owner_full.json")),
-        ("aaron_split", include_str!("../../protocol/fixtures/instructor_aaron_split_billing.json")),
-        ("empty", include_str!("../../protocol/fixtures/empty_schedule.json")),
-        ("future", include_str!("../../protocol/fixtures/future_additive_fields.json")),
-        ("upgrade", include_str!("../../protocol/fixtures/client_upgrade_required.json")),
+        (
+            "owner_full",
+            include_str!("../../protocol/fixtures/owner_full.json"),
+        ),
+        (
+            "aaron_split",
+            include_str!("../../protocol/fixtures/instructor_aaron_split_billing.json"),
+        ),
+        (
+            "empty",
+            include_str!("../../protocol/fixtures/empty_schedule.json"),
+        ),
+        (
+            "future",
+            include_str!("../../protocol/fixtures/future_additive_fields.json"),
+        ),
+        (
+            "upgrade",
+            include_str!("../../protocol/fixtures/client_upgrade_required.json"),
+        ),
     ];
 
     #[test]
@@ -273,17 +311,24 @@ mod tests {
 
     #[test]
     fn future_additive_fields_degrade_safely() {
-        let state = parse_state(include_str!("../../protocol/fixtures/future_additive_fields.json"))
-            .expect("parses future fixture");
+        let state = parse_state(include_str!(
+            "../../protocol/fixtures/future_additive_fields.json"
+        ))
+        .expect("parses future fixture");
         assert_eq!(state.schema_version, "1.2");
         assert_eq!(state.alerts[0].normalized_severity(), "info");
-        assert_eq!(state.agenda.events[0].badges[0].normalized_tone(), "neutral");
+        assert_eq!(
+            state.agenda.events[0].badges[0].normalized_tone(),
+            "neutral"
+        );
     }
 
     #[test]
     fn upgrade_required_fixture_triggers_compatibility_warning() {
-        let state = parse_state(include_str!("../../protocol/fixtures/client_upgrade_required.json"))
-            .expect("parses upgrade fixture");
+        let state = parse_state(include_str!(
+            "../../protocol/fixtures/client_upgrade_required.json"
+        ))
+        .expect("parses upgrade fixture");
         let compat = check_compatibility(&state, "0.1.0");
         assert!(compat.update_required);
         assert!(compat.major_incompatible);

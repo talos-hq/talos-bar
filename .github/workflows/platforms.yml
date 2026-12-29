@@ -28,10 +28,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: zackees/setup-soldr@v0
+      - uses: forge-ci/setup-soldr@v0
       - name: talos-searchd tests
-        working-directory: searchd
-        run: soldr cargo test --locked
+        run: soldr cargo test --locked -p talos-searchd -- --quiet
       - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
       - name: talos-bar search client tests
         env:
@@ -55,7 +54,7 @@ jobs:
           ref: feat/kernal-api-audio
       # openvino-rs vendors upstream OpenVINO as a submodule whose docs exceed MAX_PATH.
       - run: git config --global core.longpaths true
-      - uses: zackees/setup-soldr@v0
+      - uses: forge-ci/setup-soldr@v0
       - name: build voxtype with kernal-api
         env:
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"

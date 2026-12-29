@@ -65,7 +65,10 @@ pub fn poll_forever(endpoint: &Endpoint, cell: &Arc<Mutex<Status>>) {
             Ok(subscribers) => Status::Up { subscribers },
             Err(err) => {
                 if last != Status::Down {
-                    eprintln!("talos-bar-rs: talos-searchd at {}: {err}", endpoint.display());
+                    eprintln!(
+                        "talos-bar-rs: talos-searchd at {}: {err}",
+                        endpoint.display()
+                    );
                 }
                 Status::Down
             }
@@ -99,7 +102,10 @@ mod tests {
 
     #[test]
     fn replies_parse() {
-        assert_eq!(parse_reply(r#"{"ok":true,"subscribers":2}"#).expect("ok"), 2);
+        assert_eq!(
+            parse_reply(r#"{"ok":true,"subscribers":2}"#).expect("ok"),
+            2
+        );
         assert!(parse_reply(r#"{"error":"unknown variant `show`"}"#).is_err());
         assert!(parse_reply(r#"{"ok":true}"#).is_err());
         assert!(parse_reply("").is_err());

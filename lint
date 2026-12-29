@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Unified lint entrypoint for talos-bar (talos-hq/clud#3606).
+# Runs Rust + Python + shell linting exclusively through `soldr lint --check`,
+# wrapped with client-side `zccache fp` fingerprint caching so unchanged trees
+# return in <1s. Pass `--no-cache` to bypass the fingerprint cache.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+cd "$ROOT"
+
+NO_CACHE=0
+PASS_ARGS=()
+for arg in "$@"; do
+  if [ "$arg" = "--no-cache" ]; then
+    NO_CACHE=1
+  else
+    PASS_ARGS+=("$arg")
+  fi
+done
+
+CACHE_FILE="$ROOT/.cache/soldr-lint-fp.json"
+FP_EXCLUDES=(
+  --exclude .cache
+  --exclude .git
+  --exclude target
+  --exclude .venv
+  --exclude .ruff_cache
+  --exclude .pytest_cache
+  --exclude __pycache__
+  --exclude dist
+  --exclude build
+  --exclude .clud
+)
+
+FP_ACTIVE=0
+if [ "$NO_CACHE" -eq 0 ] && [ "${#PASS_ARGS[@]}" -eq 0 ] && command -v zccache >/dev/null 2>&1; then
+  mkdir -p "$ROOT/.cache"
+  set +e
+  zccache fp --cache-file "$CACHE_FILE" check --root "$ROOT" "${FP_EXCLUDES[@]}" >/dev/null 2>&1
+  FP_RC=$?
+  set -e
+  if [ "$FP_RC" -eq 1 ]; then
+    echo "LINT OK (zccache fp cache hit)"
+    exit 0
+  elif [ "$FP_RC" -eq 0 ]; then
+    FP_ACTIVE=1
+  fi
+fi
+
+set +e
+soldr lint --check --locked "${PASS_ARGS[@]}"
+RC=$?
+set -e
+
+if [ "$FP_ACTIVE" -eq 1 ]; then
+  if [ "$RC" -eq 0 ]; then
+    zccache fp --cache-file "$CACHE_FILE" mark-success >/dev/null 2>&1 || true
+  else
+    zccache fp --cache-file "$CACHE_FILE" mark-failure >/dev/null 2>&1 || true
+  fi
+fi
+
+exit "$RC"

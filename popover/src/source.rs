@@ -36,7 +36,10 @@ pub struct Searchd {
 
 impl Searchd {
     pub fn new(address: String) -> io::Result<Self> {
-        Ok(Self { endpoint: Endpoint::new(address)?, conn: None })
+        Ok(Self {
+            endpoint: Endpoint::new(address)?,
+            conn: None,
+        })
     }
 
     fn request(&mut self, request: &serde_json::Value) -> io::Result<serde_json::Value> {
@@ -63,7 +66,10 @@ impl Searchd {
         stream.write_all(&line)?;
         let mut reply = String::new();
         if reader.read_line(&mut reply)? == 0 {
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "talos-searchd closed the connection"));
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "talos-searchd closed the connection",
+            ));
         }
         let reply: serde_json::Value = serde_json::from_str(&reply).map_err(io::Error::other)?;
         match reply.get("error").and_then(serde_json::Value::as_str) {
@@ -82,7 +88,10 @@ impl Source for Searchd {
 
     fn activate(&mut self, id: &str) -> io::Result<bool> {
         let reply = self.request(&serde_json::json!({ "op": "activate", "id": id }))?;
-        Ok(reply.get("ok").and_then(serde_json::Value::as_bool).unwrap_or(false))
+        Ok(reply
+            .get("ok")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false))
     }
 }
 
@@ -111,10 +120,17 @@ pub fn follow(endpoint: &Endpoint, shows: &Sender<()>, on_ack: impl FnOnce()) ->
     let mut lines = BufReader::new(stream.try_clone()?).lines();
     let ack: serde_json::Value = match lines.next() {
         Some(line) => serde_json::from_str(&line?).map_err(io::Error::other)?,
-        None => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "talos-searchd closed before the subscribe ack")),
+        None => {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "talos-searchd closed before the subscribe ack",
+            ));
+        }
     };
     if ack.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
-        return Err(io::Error::other(format!("talos-searchd refused subscribe: {ack}")));
+        return Err(io::Error::other(format!(
+            "talos-searchd refused subscribe: {ack}"
+        )));
     }
     on_ack();
     // Events arrive only on hotkey presses: wait for them indefinitely.
@@ -124,7 +140,9 @@ pub fn follow(endpoint: &Endpoint, shows: &Sender<()>, on_ack: impl FnOnce()) ->
             Ok(event) => event,
             Err(_) => continue,
         };
-        if event.get("event").and_then(serde_json::Value::as_str) == Some("show") && shows.send(()).is_err() {
+        if event.get("event").and_then(serde_json::Value::as_str) == Some("show")
+            && shows.send(()).is_err()
+        {
             return Ok(Ended::Receiver);
         }
     }
@@ -147,7 +165,9 @@ pub fn subscribe_forever(endpoint: &Endpoint, shows: &Sender<()>) {
         match &result {
             Ok(Ended::Receiver) => return,
             Ok(Ended::Daemon) => eprintln!("talos-popover: talos-searchd went away; reconnecting"),
-            Err(err) if was_up != Some(false) => eprintln!("talos-popover: waiting for talos-searchd ({err}); retrying"),
+            Err(err) if was_up != Some(false) => {
+                eprintln!("talos-popover: waiting for talos-searchd ({err}); retrying")
+            }
             Err(_) => {}
         }
         if result.is_err() {
@@ -181,11 +201,14 @@ mod tests {
         let address = if cfg!(windows) {
             format!("talos-popover-{test}-{}", std::process::id())
         } else {
-            let dir = std::env::temp_dir().join(format!("talos-popover-{test}-{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("talos-popover-{test}-{}", std::process::id()));
             dir.join("searchd.sock").display().to_string()
         };
         let endpoint = Endpoint::new(address.clone()).expect("endpoint");
-        endpoint.ensure_owner_private_parent().expect("private parent");
+        endpoint
+            .ensure_owner_private_parent()
+            .expect("private parent");
         endpoint.retire().expect("retire");
         let listener = Listener::bind_owner_only(&endpoint).expect("bind");
         let server = std::thread::spawn(move || {
@@ -198,11 +221,15 @@ mod tests {
                     Some("query") => serde_json::json!({ "hits": [
                         { "id": "app:firefox.desktop", "title": "Firefox", "subtitle": "Web Browser", "icon": null, "score": 9 }
                     ]}),
-                    Some("activate") => serde_json::json!({ "ok": request["id"] == "app:firefox.desktop" }),
+                    Some("activate") => {
+                        serde_json::json!({ "ok": request["id"] == "app:firefox.desktop" })
+                    }
                     _ => serde_json::json!({ "error": "unknown op" }),
                 };
                 seen.push(request);
-                stream.write_all(format!("{reply}\n").as_bytes()).expect("write");
+                stream
+                    .write_all(format!("{reply}\n").as_bytes())
+                    .expect("write");
             }
             seen
         });
@@ -214,7 +241,15 @@ mod tests {
         let (address, server) = serve_once("protocol");
         let mut client = Searchd::new(address).expect("client");
         let hits = client.query("fire").expect("query");
-        assert_eq!(hits, vec![Hit { id: "app:firefox.desktop".into(), title: "Firefox".into(), subtitle: "Web Browser".into(), complete: None }]);
+        assert_eq!(
+            hits,
+            vec![Hit {
+                id: "app:firefox.desktop".into(),
+                title: "Firefox".into(),
+                subtitle: "Web Browser".into(),
+                complete: None
+            }]
+        );
         assert!(client.activate("app:firefox.desktop").expect("activate"));
         assert!(!client.activate("app:nope").expect("activate"));
         drop(client);
@@ -224,19 +259,29 @@ mod tests {
     }
 
     /// A peer that acks `subscribe`, then sends `events` lines and hangs up.
-    fn serve_subscription(test: &str, events: &'static [&'static str]) -> (Endpoint, std::thread::JoinHandle<String>) {
+    fn serve_subscription(
+        test: &str,
+        events: &'static [&'static str],
+    ) -> (Endpoint, std::thread::JoinHandle<String>) {
         let dir = std::env::temp_dir().join(format!("talos-popover-{test}-{}", std::process::id()));
-        let endpoint = Endpoint::new(dir.join("searchd.sock").display().to_string()).expect("endpoint");
-        endpoint.ensure_owner_private_parent().expect("private parent");
+        let endpoint =
+            Endpoint::new(dir.join("searchd.sock").display().to_string()).expect("endpoint");
+        endpoint
+            .ensure_owner_private_parent()
+            .expect("private parent");
         endpoint.retire().expect("retire");
         let listener = Listener::bind_owner_only(&endpoint).expect("bind");
         let server = std::thread::spawn(move || {
             let mut stream = listener.accept().expect("accept");
             let mut request = String::new();
-            BufReader::new(stream.try_clone().expect("clone")).read_line(&mut request).expect("read");
+            BufReader::new(stream.try_clone().expect("clone"))
+                .read_line(&mut request)
+                .expect("read");
             stream.write_all(b"{\"ok\":true}\n").expect("ack");
             for event in events {
-                stream.write_all(format!("{event}\n").as_bytes()).expect("event");
+                stream
+                    .write_all(format!("{event}\n").as_bytes())
+                    .expect("event");
             }
             request
         });
@@ -247,14 +292,25 @@ mod tests {
     fn subscription_forwards_only_show_events_until_the_daemon_hangs_up() {
         let (endpoint, server) = serve_subscription(
             "subscribe",
-            &[r#"{"event":"show"}"#, r#"{"event":"dictation","text":"hi"}"#, "not json", r#"{"event":"show"}"#],
+            &[
+                r#"{"event":"show"}"#,
+                r#"{"event":"dictation","text":"hi"}"#,
+                "not json",
+                r#"{"event":"show"}"#,
+            ],
         );
         let (tx, rx) = std::sync::mpsc::channel();
         let mut acked = false;
-        assert_eq!(follow(&endpoint, &tx, || acked = true).expect("follow"), Ended::Daemon);
+        assert_eq!(
+            follow(&endpoint, &tx, || acked = true).expect("follow"),
+            Ended::Daemon
+        );
         assert!(acked);
         assert_eq!(rx.try_iter().count(), 2);
-        assert_eq!(server.join().expect("server").trim(), r#"{"op":"subscribe"}"#);
+        assert_eq!(
+            server.join().expect("server").trim(),
+            r#"{"op":"subscribe"}"#
+        );
     }
 
     #[test]
@@ -262,7 +318,10 @@ mod tests {
         let (endpoint, server) = serve_subscription("noreceiver", &[r#"{"event":"show"}"#]);
         let (tx, rx) = std::sync::mpsc::channel();
         drop(rx);
-        assert_eq!(follow(&endpoint, &tx, || {}).expect("follow"), Ended::Receiver);
+        assert_eq!(
+            follow(&endpoint, &tx, || {}).expect("follow"),
+            Ended::Receiver
+        );
         server.join().expect("server");
     }
 

@@ -20,7 +20,11 @@ pub fn parse_color(text: &str) -> Result<Color, String> {
     let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| bad());
     match hex.len() {
         3 => {
-            let nib = |i: usize| u8::from_str_radix(&hex[i..=i], 16).map(|n| n * 17).map_err(|_| bad());
+            let nib = |i: usize| {
+                u8::from_str_radix(&hex[i..=i], 16)
+                    .map(|n| n * 17)
+                    .map_err(|_| bad())
+            };
             Ok(Color::rgb(nib(0)?, nib(1)?, nib(2)?))
         }
         6 => Ok(Color::rgb(byte(0)?, byte(2)?, byte(4)?)),
@@ -32,17 +36,25 @@ pub fn parse_color(text: &str) -> Result<Color, String> {
 /// The mode a `kdeglobals` file names, if it names one.
 pub fn mode_from_kdeglobals(text: &str) -> Option<ThemeMode> {
     let value = |key: &str| {
-        text.lines().find_map(|line| line.trim().strip_prefix(key)?.strip_prefix('=').map(|v| v.trim().to_ascii_lowercase()))
+        text.lines().find_map(|line| {
+            line.trim()
+                .strip_prefix(key)?
+                .strip_prefix('=')
+                .map(|v| v.trim().to_ascii_lowercase())
+        })
     };
-    [value("ColorScheme"), value("LookAndFeelPackage")].into_iter().flatten().find_map(|name| {
-        if name.contains("dark") {
-            Some(ThemeMode::Dark)
-        } else if name.contains("light") {
-            Some(ThemeMode::Light)
-        } else {
-            None
-        }
-    })
+    [value("ColorScheme"), value("LookAndFeelPackage")]
+        .into_iter()
+        .flatten()
+        .find_map(|name| {
+            if name.contains("dark") {
+                Some(ThemeMode::Dark)
+            } else if name.contains("light") {
+                Some(ThemeMode::Light)
+            } else {
+                None
+            }
+        })
 }
 
 /// `$XDG_CONFIG_HOME/kdeglobals`, else `~/.config/kdeglobals`.
@@ -68,7 +80,11 @@ const DARK_FILL: Color = Color::rgb(32, 35, 38);
 const LIGHT_FILL: Color = Color::rgb(0xef, 0xf0, 0xf1);
 
 fn scaled(color: Color, opacity: f32) -> Color {
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 0..=255")]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to 0..=255"
+    )]
     let a = (f32::from(color.a) * opacity).round().clamp(0.0, 255.0) as u8;
     Color::rgba(color.r, color.g, color.b, a)
 }
@@ -90,7 +106,10 @@ pub fn with_opacity(theme: Theme, opacity: f32) -> Result<(Theme, bool), String>
         theme.background = Some(scaled(fill, opacity));
         theme.panel = theme.panel.map(|panel| scaled(panel, opacity));
     }
-    let translucent = [theme.background, theme.panel].into_iter().flatten().any(|c| c.a < 255);
+    let translucent = [theme.background, theme.panel]
+        .into_iter()
+        .flatten()
+        .any(|c| c.a < 255);
     Ok((theme, translucent))
 }
 
@@ -100,10 +119,18 @@ pub fn build(table: &config::Theme, system: impl FnOnce() -> ThemeMode) -> Resul
         None | Some("dark") => ThemeMode::Dark,
         Some("light") => ThemeMode::Light,
         Some("system") => system(),
-        Some(other) => return Err(format!("[theme] mode = {other:?}: expected \"dark\", \"light\" or \"system\"")),
+        Some(other) => {
+            return Err(format!(
+                "[theme] mode = {other:?}: expected \"dark\", \"light\" or \"system\""
+            ));
+        }
     };
     let color = |key: &str, value: &Option<String>| {
-        value.as_deref().map(parse_color).transpose().map_err(|err| format!("[theme] {key}: {err}"))
+        value
+            .as_deref()
+            .map(parse_color)
+            .transpose()
+            .map_err(|err| format!("[theme] {key}: {err}"))
     };
     let mut theme = Theme::with_mode(mode);
     if let Some(c) = color("accent", &table.accent)? {
@@ -132,14 +159,28 @@ mod tests {
         assert_eq!(theme.background, None, "opaque keeps the palette");
         let (theme, translucent) = with_opacity(Theme::default(), 0.7).expect("ok");
         assert!(translucent);
-        assert_eq!(theme.background, Some(Color::rgba(32, 35, 38, 179)), "the Qt bar's 70% window colour");
-        let base = Theme::default().with_background(Color::rgb(0, 0, 0)).with_panel(Color::rgba(10, 10, 10, 200));
+        assert_eq!(
+            theme.background,
+            Some(Color::rgba(32, 35, 38, 179)),
+            "the Qt bar's 70% window colour"
+        );
+        let base = Theme::default()
+            .with_background(Color::rgb(0, 0, 0))
+            .with_panel(Color::rgba(10, 10, 10, 200));
         let (theme, translucent) = with_opacity(base, 0.5).expect("ok");
         assert!(translucent);
         assert_eq!(theme.background, Some(Color::rgba(0, 0, 0, 128)));
-        assert_eq!(theme.panel, Some(Color::rgba(10, 10, 10, 100)), "alpha multiplies");
-        let alpha_only = Theme::default().with_background(parse_color("#00000080").expect("colour"));
-        assert!(with_opacity(alpha_only, 1.0).expect("ok").1, "#rrggbbaa alone is honoured");
+        assert_eq!(
+            theme.panel,
+            Some(Color::rgba(10, 10, 10, 100)),
+            "alpha multiplies"
+        );
+        let alpha_only =
+            Theme::default().with_background(parse_color("#00000080").expect("colour"));
+        assert!(
+            with_opacity(alpha_only, 1.0).expect("ok").1,
+            "#rrggbbaa alone is honoured"
+        );
         assert!(with_opacity(Theme::default(), 1.5).is_err());
         assert!(with_opacity(Theme::default(), f32::NAN).is_err());
     }
@@ -148,7 +189,10 @@ mod tests {
     fn colours_parse_in_three_lengths() {
         assert_eq!(parse_color("#3daee9"), Ok(Color::rgb(0x3d, 0xae, 0xe9)));
         assert_eq!(parse_color("#f80"), Ok(Color::rgb(0xff, 0x88, 0x00)));
-        assert_eq!(parse_color(" #20232680 "), Ok(Color::rgba(0x20, 0x23, 0x26, 0x80)));
+        assert_eq!(
+            parse_color(" #20232680 "),
+            Ok(Color::rgba(0x20, 0x23, 0x26, 0x80))
+        );
         for bad in ["3daee9", "#12345", "#gggggg", "#", "", "#ééé"] {
             assert!(parse_color(bad).is_err(), "{bad:?}");
         }
@@ -174,28 +218,60 @@ mod tests {
         assert_eq!(theme.accent, Color::rgb(255, 0, 0));
         assert_eq!(theme.background, Some(Color::rgb(0, 0, 0)));
         assert_eq!(theme.foreground, Some(Color::rgb(255, 255, 255)));
-        assert_eq!(theme.for_panel().background, Some(Color::rgb(0x11, 0x22, 0x33)));
+        assert_eq!(
+            theme.for_panel().background,
+            Some(Color::rgb(0x11, 0x22, 0x33))
+        );
     }
 
     #[test]
     fn bad_values_name_their_key() {
-        let mode = build(&config::Theme { mode: Some("sepia".into()), ..config::Theme::default() }, || ThemeMode::Dark);
+        let mode = build(
+            &config::Theme {
+                mode: Some("sepia".into()),
+                ..config::Theme::default()
+            },
+            || ThemeMode::Dark,
+        );
         assert!(mode.expect_err("mode").contains("mode = \"sepia\""));
-        let accent = build(&config::Theme { accent: Some("blue".into()), ..config::Theme::default() }, || ThemeMode::Dark);
+        let accent = build(
+            &config::Theme {
+                accent: Some("blue".into()),
+                ..config::Theme::default()
+            },
+            || ThemeMode::Dark,
+        );
         assert!(accent.expect_err("accent").starts_with("[theme] accent:"));
     }
 
     #[test]
     fn system_follows_kdeglobals() {
-        let table = config::Theme { mode: Some("system".into()), ..config::Theme::default() };
-        assert_eq!(build(&table, || ThemeMode::Light).expect("build").mode, ThemeMode::Light);
-        assert_eq!(mode_from_kdeglobals("[General]\nColorScheme=BreezeLight\n"), Some(ThemeMode::Light));
-        assert_eq!(mode_from_kdeglobals("[KDE]\nLookAndFeelPackage=org.kde.breezedark.desktop\n"), Some(ThemeMode::Dark));
+        let table = config::Theme {
+            mode: Some("system".into()),
+            ..config::Theme::default()
+        };
         assert_eq!(
-            mode_from_kdeglobals("[General]\nColorScheme=BreezeLight\n[KDE]\nLookAndFeelPackage=org.kde.breezedark.desktop\n"),
+            build(&table, || ThemeMode::Light).expect("build").mode,
+            ThemeMode::Light
+        );
+        assert_eq!(
+            mode_from_kdeglobals("[General]\nColorScheme=BreezeLight\n"),
+            Some(ThemeMode::Light)
+        );
+        assert_eq!(
+            mode_from_kdeglobals("[KDE]\nLookAndFeelPackage=org.kde.breezedark.desktop\n"),
+            Some(ThemeMode::Dark)
+        );
+        assert_eq!(
+            mode_from_kdeglobals(
+                "[General]\nColorScheme=BreezeLight\n[KDE]\nLookAndFeelPackage=org.kde.breezedark.desktop\n"
+            ),
             Some(ThemeMode::Light),
             "the scheme itself wins over the package it came from"
         );
-        assert_eq!(mode_from_kdeglobals("[General]\nColorSchemeHash=abc\nColorScheme=Oxygen\n"), None);
+        assert_eq!(
+            mode_from_kdeglobals("[General]\nColorSchemeHash=abc\nColorScheme=Oxygen\n"),
+            None
+        );
     }
 }

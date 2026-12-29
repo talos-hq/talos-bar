@@ -20,31 +20,58 @@ use std::time::{Duration, Instant};
 /// The glue's own timeout for both scripts (`run(..., timeout=25)`).
 pub const TIMEOUT: Duration = Duration::from_secs(25);
 
-const DEFAULT_PYTHON: [&str; 8] =
-    ["uv", "run", "-q", "--no-project", "--with", "icalendar", "--with", "markdown-it-py"];
+const DEFAULT_PYTHON: [&str; 8] = [
+    "uv",
+    "run",
+    "-q",
+    "--no-project",
+    "--with",
+    "icalendar",
+    "--with",
+    "markdown-it-py",
+];
 
 /// Where the scripts live: `TALOS_BAR_SCRIPTS`, else this checkout's `src/talos_bar/scripts`.
 pub fn scripts_dir() -> PathBuf {
     std::env::var_os("TALOS_BAR_SCRIPTS")
         .filter(|v| !v.is_empty())
-        .map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/talos_bar/scripts"), PathBuf::from)
+        .map_or_else(
+            || Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/talos_bar/scripts"),
+            PathBuf::from,
+        )
 }
 
 /// The interpreter argv the script path is appended to.
 pub fn python(env: Option<&str>) -> Vec<String> {
     match env.map(str::split_whitespace) {
-        Some(words) if env.is_some_and(|v| !v.trim().is_empty()) => words.map(str::to_owned).collect(),
-        _ => DEFAULT_PYTHON.iter().map(|w| (*w).to_owned()).chain(["python".to_owned()]).collect(),
+        Some(words) if env.is_some_and(|v| !v.trim().is_empty()) => {
+            words.map(str::to_owned).collect()
+        }
+        _ => DEFAULT_PYTHON
+            .iter()
+            .map(|w| (*w).to_owned())
+            .chain(["python".to_owned()])
+            .collect(),
     }
 }
 
 /// The argv for one script, as the glue builds it: the override command plus `args`, or the
 /// interpreter, the script file and `args`.
-pub fn command(override_cmd: Option<&str>, python: &[String], script: &Path, args: &[&str]) -> Vec<String> {
+pub fn command(
+    override_cmd: Option<&str>,
+    python: &[String],
+    script: &Path,
+    args: &[&str],
+) -> Vec<String> {
     let extra = args.iter().map(|a| (*a).to_owned());
     match override_cmd.filter(|c| !c.is_empty()) {
         Some(cmd) => std::iter::once(cmd.to_owned()).chain(extra).collect(),
-        None => python.iter().cloned().chain([script.display().to_string()]).chain(extra).collect(),
+        None => python
+            .iter()
+            .cloned()
+            .chain([script.display().to_string()])
+            .chain(extra)
+            .collect(),
     }
 }
 
@@ -52,7 +79,12 @@ pub fn command(override_cmd: Option<&str>, python: &[String], script: &Path, arg
 pub fn tasks_command_with(args: &[&str]) -> Vec<String> {
     let py = python(std::env::var("TALOS_BAR_PYTHON").ok().as_deref());
     let cmd = std::env::var("TALOS_BAR_TASKS_CMD").ok();
-    command(cmd.as_deref(), &py, &scripts_dir().join("tasks_cli.py"), args)
+    command(
+        cmd.as_deref(),
+        &py,
+        &scripts_dir().join("tasks_cli.py"),
+        args,
+    )
 }
 
 /// `tasks_cli.py list`.
@@ -101,7 +133,11 @@ impl Job {
 
     /// The finished job's result, once.
     pub fn take(&self) -> Option<Result<String, String>> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner).1.take()
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .take()
     }
 }
 
@@ -109,7 +145,12 @@ impl Job {
 pub fn agenda_command() -> Vec<String> {
     let py = python(std::env::var("TALOS_BAR_PYTHON").ok().as_deref());
     let cmd = std::env::var("TALOS_BAR_AGENDA_CMD").ok();
-    command(cmd.as_deref(), &py, &scripts_dir().join("calendar_agenda.py"), &[])
+    command(
+        cmd.as_deref(),
+        &py,
+        &scripts_dir().join("calendar_agenda.py"),
+        &[],
+    )
 }
 
 /// When the booking payments cache (`talos_bar.booking_payments`) last changed, if it exists:
@@ -119,7 +160,9 @@ pub fn bookings_cache_mtime() -> Option<std::time::SystemTime> {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".cache")))?;
-    std::fs::metadata(base.join("talos-bar/bookings.json")).and_then(|m| m.modified()).ok()
+    std::fs::metadata(base.join("talos-bar/bookings.json"))
+        .and_then(|m| m.modified())
+        .ok()
 }
 
 /// Run `argv` and return its stdout, failing on a non-zero exit, a spawn error or `timeout`.
@@ -184,7 +227,15 @@ pub struct Feed<T> {
 
 impl<T: Clone + Send + 'static> Feed<T> {
     pub fn new(fetch: Fetch, parse: fn(&str) -> Result<T, String>) -> Self {
-        Self { state: Arc::new(Mutex::new(State { value: None, loading: false, fetched: None })), fetch, parse }
+        Self {
+            state: Arc::new(Mutex::new(State {
+                value: None,
+                loading: false,
+                fetched: None,
+            })),
+            fetch,
+            parse,
+        }
     }
 
     /// Start a fetch unless one is running.
@@ -231,7 +282,12 @@ mod tests {
     #[test]
     fn override_command_wins_like_the_glue() {
         let py = python(None);
-        let argv = command(Some("/bin/mytasks"), &py, Path::new("/s/tasks_cli.py"), &["list"]);
+        let argv = command(
+            Some("/bin/mytasks"),
+            &py,
+            Path::new("/s/tasks_cli.py"),
+            &["list"],
+        );
         assert_eq!(argv, ["/bin/mytasks", "list"]);
         let argv = command(Some(""), &py, Path::new("/s/tasks_cli.py"), &["list"]);
         assert_eq!(argv.last().map(String::as_str), Some("list"));
@@ -241,17 +297,31 @@ mod tests {
 
     #[test]
     fn python_env_is_split_on_whitespace() {
-        assert_eq!(python(Some("/nix/py/bin/python3 -I")), ["/nix/py/bin/python3", "-I"]);
-        assert_eq!(python(Some("  ")).last().map(String::as_str), Some("python"));
+        assert_eq!(
+            python(Some("/nix/py/bin/python3 -I")),
+            ["/nix/py/bin/python3", "-I"]
+        );
+        assert_eq!(
+            python(Some("  ")).last().map(String::as_str),
+            Some("python")
+        );
     }
 
     #[test]
     fn run_reports_exit_and_output() {
         let ok = run(&["sh".into(), "-c".into(), "echo hi".into()], TIMEOUT).expect("runs");
         assert_eq!(ok, "hi\n");
-        let err = run(&["sh".into(), "-c".into(), "echo boom >&2; exit 3".into()], TIMEOUT).expect_err("fails");
+        let err = run(
+            &["sh".into(), "-c".into(), "echo boom >&2; exit 3".into()],
+            TIMEOUT,
+        )
+        .expect_err("fails");
         assert!(err.contains("boom"), "{err}");
-        let err = run(&["sh".into(), "-c".into(), "sleep 5".into()], Duration::from_millis(50)).expect_err("times out");
+        let err = run(
+            &["sh".into(), "-c".into(), "sleep 5".into()],
+            Duration::from_millis(50),
+        )
+        .expect_err("times out");
         assert!(err.contains("timed out"), "{err}");
         assert!(run(&["/nonexistent/x".into()], TIMEOUT).is_err());
     }
@@ -281,7 +351,10 @@ mod tests {
             Err("boom".to_owned())
         }));
         assert!(job.running());
-        assert!(!job.start(|| Ok(String::new())), "a second job is refused while one runs");
+        assert!(
+            !job.start(|| Ok(String::new())),
+            "a second job is refused while one runs"
+        );
         tx.send(()).expect("release");
         let deadline = Instant::now() + Duration::from_secs(5);
         while job.running() {

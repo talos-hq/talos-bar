@@ -39,13 +39,20 @@ fn score(query: &str, app: &AppEntry) -> u32 {
     if name.starts_with(query) {
         return 80;
     }
-    if name.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(query)) {
+    if name
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| w.starts_with(query))
+    {
         return 60;
     }
     if name.contains(query) {
         return 40;
     }
-    if app.keywords.iter().any(|k| k.to_lowercase().starts_with(query)) {
+    if app
+        .keywords
+        .iter()
+        .any(|k| k.to_lowercase().starts_with(query))
+    {
         return 30;
     }
     0
@@ -54,8 +61,12 @@ fn score(query: &str, app: &AppEntry) -> u32 {
 /// What follows `go/` in a go-link query (possibly empty), scheme optional.
 fn go_typed(query: &str) -> Option<&str> {
     let q = query.trim_start();
-    let q = q.strip_prefix("http://").or_else(|| q.strip_prefix("https://")).unwrap_or(q);
-    q.strip_prefix("go/").filter(|rest| !rest.trim_end().contains(char::is_whitespace))
+    let q = q
+        .strip_prefix("http://")
+        .or_else(|| q.strip_prefix("https://"))
+        .unwrap_or(q);
+    q.strip_prefix("go/")
+        .filter(|rest| !rest.trim_end().contains(char::is_whitespace))
 }
 
 fn subtitle(link: &GoLink) -> String {
@@ -80,7 +91,9 @@ fn go_hits(query: &str, links: &[GoLink]) -> Vec<Hit> {
         return hits;
     };
     let typed = typed.trim_end();
-    let exact = links.iter().find(|l| l.name.eq_ignore_ascii_case(typed.trim_end_matches('/')));
+    let exact = links
+        .iter()
+        .find(|l| l.name.eq_ignore_ascii_case(typed.trim_end_matches('/')));
     if let Some(url) = go_url(query) {
         hits.push(Hit {
             title: format!("Open {}", &url["http://".len()..]),
@@ -92,7 +105,10 @@ fn go_hits(query: &str, links: &[GoLink]) -> Vec<Hit> {
         });
     }
     let completions = golinks::complete(typed, links, GO_COMPLETIONS + 1);
-    let completions = completions.iter().filter(|l| Some(*l) != exact).take(GO_COMPLETIONS);
+    let completions = completions
+        .iter()
+        .filter(|l| Some(*l) != exact)
+        .take(GO_COMPLETIONS);
     for (i, link) in completions.enumerate() {
         hits.push(Hit {
             id: format!("url:http://go/{}", link.name),
@@ -149,7 +165,11 @@ mod tests {
     }
 
     fn link(name: &str, uses: u32) -> GoLink {
-        GoLink { name: name.into(), target: None, uses }
+        GoLink {
+            name: name.into(),
+            target: None,
+            uses,
+        }
     }
 
     fn ids(hits: &[Hit]) -> Vec<&str> {
@@ -158,9 +178,22 @@ mod tests {
 
     #[test]
     fn go_prefixes_complete_from_known_links_after_the_literal() {
-        let links = [link("mail", 2), link("maps", 7), link("gmail", 20), link("cal", 1)];
+        let links = [
+            link("mail", 2),
+            link("maps", 7),
+            link("gmail", 20),
+            link("cal", 1),
+        ];
         let hits = rank("go/ma", &[], &links, 10);
-        assert_eq!(ids(&hits), ["url:http://go/ma", "url:http://go/maps", "url:http://go/mail", "url:http://go/gmail"]);
+        assert_eq!(
+            ids(&hits),
+            [
+                "url:http://go/ma",
+                "url:http://go/maps",
+                "url:http://go/mail",
+                "url:http://go/gmail"
+            ]
+        );
         assert_eq!(hits[0].complete, None, "the literal is not a completion");
         assert_eq!(hits[1].complete.as_deref(), Some("go/maps"));
         assert_eq!(hits[1].title, "go/maps");
@@ -170,16 +203,29 @@ mod tests {
     #[test]
     fn a_bare_go_slash_lists_the_most_used_links() {
         let links = [link("mail", 2), link("maps", 7), link("cal", 0)];
-        assert_eq!(ids(&rank("go/", &[], &links, 2)), ["url:http://go/maps", "url:http://go/mail"]);
-        assert!(rank("go", &[], &links, 10).is_empty(), "no go/ yet, no completions");
+        assert_eq!(
+            ids(&rank("go/", &[], &links, 2)),
+            ["url:http://go/maps", "url:http://go/mail"]
+        );
+        assert!(
+            rank("go", &[], &links, 10).is_empty(),
+            "no go/ yet, no completions"
+        );
     }
 
     #[test]
     fn an_exact_known_link_is_not_listed_twice() {
-        let mail = GoLink { name: "mail".into(), target: Some("https://mail.example".into()), uses: 1 };
+        let mail = GoLink {
+            name: "mail".into(),
+            target: Some("https://mail.example".into()),
+            uses: 1,
+        };
         let hits = rank("go/mail", &[], &[mail, link("mailbox", 0)], 10);
         assert_eq!(ids(&hits), ["url:http://go/mail", "url:http://go/mailbox"]);
-        assert_eq!(hits[0].subtitle, "go/ link → https://mail.example · opened once");
+        assert_eq!(
+            hits[0].subtitle,
+            "go/ link → https://mail.example · opened once"
+        );
     }
 
     #[test]

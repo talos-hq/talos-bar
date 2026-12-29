@@ -37,7 +37,11 @@ pub fn open_argv(url: &str) -> Vec<String> {
 /// `agenda.open_calendar`: KOrganizer through KIO, else the web calendar, else nothing.
 pub fn calendar_argv(which: &dyn Fn(&str) -> bool) -> Option<Vec<String>> {
     if which("kioclient") {
-        Some(["kioclient", "exec", "org.kde.korganizer.desktop"].map(str::to_owned).to_vec())
+        Some(
+            ["kioclient", "exec", "org.kde.korganizer.desktop"]
+                .map(str::to_owned)
+                .to_vec(),
+        )
     } else if which("xdg-open") {
         Some(open_argv(WEB_CALENDAR))
     } else {
@@ -48,7 +52,11 @@ pub fn calendar_argv(which: &dyn Fn(&str) -> bool) -> Option<Vec<String>> {
 /// `openMeeting`'s URL: the app link when the Zoom app handles it, else the web link.
 pub fn meeting_url(row: &Meeting, zoom_app: bool) -> Option<String> {
     let join = if zoom_app { row.join_url.as_str() } else { "" };
-    let url = if join.is_empty() { row.url.as_str() } else { join };
+    let url = if join.is_empty() {
+        row.url.as_str()
+    } else {
+        join
+    };
     (!url.is_empty()).then(|| url.to_owned())
 }
 
@@ -61,10 +69,14 @@ pub fn zoom_app_from(xdg_mime_on_path: bool, query: impl FnOnce() -> String) -> 
 /// `shutil.which`: an executable file named `program` in a `PATH` directory.
 pub fn on_path(program: &str) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    let Some(path) = std::env::var_os("PATH") else { return false };
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
     std::env::split_paths(&path).any(|dir| {
         let file = dir.join(program);
-        Path::new(&file).metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        Path::new(&file)
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     })
 }
 
@@ -103,20 +115,29 @@ pub enum Launched {
 
 impl Launcher {
     /// `zoom_app` answers whether `zoommtg://` has a handler; it runs once, on a thread.
-    pub fn new(spawn: Spawn, which: Which, zoom_app: impl FnOnce() -> bool + Send + 'static) -> Self {
+    pub fn new(
+        spawn: Spawn,
+        which: Which,
+        zoom_app: impl FnOnce() -> bool + Send + 'static,
+    ) -> Self {
         let cell = Arc::new(OnceLock::new());
         let fill = Arc::clone(&cell);
         std::thread::spawn(move || {
             let _ = fill.set(zoom_app());
         });
-        Self { spawn, which, zoom_app: cell }
+        Self {
+            spawn,
+            which,
+            zoom_app: cell,
+        }
     }
 
     /// The real desktop: `PATH` lookups, `xdg-mime`, detached children.
     pub fn desktop() -> Self {
         let query = || {
             zoom_app_from(on_path("xdg-mime"), || {
-                let argv = ["xdg-mime", "query", "default", "x-scheme-handler/zoommtg"].map(str::to_owned);
+                let argv =
+                    ["xdg-mime", "query", "default", "x-scheme-handler/zoommtg"].map(str::to_owned);
                 crate::feeds::run(&argv, std::time::Duration::from_secs(5)).unwrap_or_default()
             })
         };
@@ -147,7 +168,9 @@ impl Launcher {
     pub fn calendar(&self) -> Result<Launched, String> {
         match calendar_argv(&*self.which) {
             Some(argv) => self.run(argv),
-            None => Ok(Launched::Nothing("neither kioclient nor xdg-open is on PATH")),
+            None => Ok(Launched::Nothing(
+                "neither kioclient nor xdg-open is on PATH",
+            )),
         }
     }
 }
@@ -158,17 +181,27 @@ pub mod tests {
     use std::sync::Mutex;
 
     /// A launcher that records argv; `zoom_app` is answered before it returns.
-    pub fn recording(which: &'static [&'static str], zoom_app: bool) -> (Launcher, Arc<Mutex<Vec<Vec<String>>>>) {
+    pub fn recording(
+        which: &'static [&'static str],
+        zoom_app: bool,
+    ) -> (Launcher, Arc<Mutex<Vec<Vec<String>>>>) {
         let log = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&log);
         let spawn: Spawn = Arc::new(move |argv: &[String]| {
             sink.lock().expect("log").push(argv.to_vec());
             Ok(())
         });
-        let launcher = Launcher::new(spawn, Arc::new(move |p: &str| which.contains(&p)), move || zoom_app);
+        let launcher = Launcher::new(
+            spawn,
+            Arc::new(move |p: &str| which.contains(&p)),
+            move || zoom_app,
+        );
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while launcher.zoom_app.get().is_none() {
-            assert!(std::time::Instant::now() < deadline, "zoom query never answered");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "zoom query never answered"
+            );
             std::thread::yield_now();
         }
         (launcher, log)
@@ -186,23 +219,44 @@ pub mod tests {
     #[test]
     fn join_prefers_the_app_link_only_when_the_app_handles_it() {
         let row = zoom_row();
-        assert_eq!(meeting_url(&row, true).as_deref(), Some(row.join_url.as_str()));
-        assert_eq!(meeting_url(&row, false).as_deref(), Some(row.url.as_str()), "the glue blanks join_url");
-        let web_only = Meeting { join_url: String::new(), ..row };
-        assert_eq!(meeting_url(&web_only, true).as_deref(), Some(web_only.url.as_str()));
+        assert_eq!(
+            meeting_url(&row, true).as_deref(),
+            Some(row.join_url.as_str())
+        );
+        assert_eq!(
+            meeting_url(&row, false).as_deref(),
+            Some(row.url.as_str()),
+            "the glue blanks join_url"
+        );
+        let web_only = Meeting {
+            join_url: String::new(),
+            ..row
+        };
+        assert_eq!(
+            meeting_url(&web_only, true).as_deref(),
+            Some(web_only.url.as_str())
+        );
         assert_eq!(meeting_url(&Meeting::default(), true), None);
     }
 
     #[test]
     fn calendar_is_korganizer_then_the_web_then_nothing() {
-        assert_eq!(calendar_argv(&|p| p == "kioclient" || p == "xdg-open").expect("kio"), ["kioclient", "exec", "org.kde.korganizer.desktop"]);
-        assert_eq!(calendar_argv(&|p| p == "xdg-open").expect("web"), ["xdg-open", "https://calendar.google.com"]);
+        assert_eq!(
+            calendar_argv(&|p| p == "kioclient" || p == "xdg-open").expect("kio"),
+            ["kioclient", "exec", "org.kde.korganizer.desktop"]
+        );
+        assert_eq!(
+            calendar_argv(&|p| p == "xdg-open").expect("web"),
+            ["xdg-open", "https://calendar.google.com"]
+        );
         assert_eq!(calendar_argv(&|_| false), None);
     }
 
     #[test]
     fn zoom_app_check_matches_the_glue() {
-        assert!(zoom_app_from(false, || unreachable!("no xdg-mime, no query")));
+        assert!(zoom_app_from(false, || unreachable!(
+            "no xdg-mime, no query"
+        )));
         assert!(zoom_app_from(true, || "Zoom.desktop\n".into()));
         assert!(!zoom_app_from(true, || "\n".into()));
     }
@@ -210,8 +264,16 @@ pub mod tests {
     #[test]
     fn launcher_runs_through_the_seam() {
         let (launcher, log) = recording(&["kioclient"], false);
-        assert_eq!(launcher.join(&zoom_row()), Ok(Launched::Ran(open_argv("https://us02web.zoom.us/j/123456789?pwd=abc"))));
-        assert!(matches!(launcher.join(&Meeting::default()), Ok(Launched::Nothing(_))));
+        assert_eq!(
+            launcher.join(&zoom_row()),
+            Ok(Launched::Ran(open_argv(
+                "https://us02web.zoom.us/j/123456789?pwd=abc"
+            )))
+        );
+        assert!(matches!(
+            launcher.join(&Meeting::default()),
+            Ok(Launched::Nothing(_))
+        ));
         launcher.calendar().expect("calendar");
         launcher.open("mailto:a@b.c").expect("open");
         let log = log.lock().expect("log");

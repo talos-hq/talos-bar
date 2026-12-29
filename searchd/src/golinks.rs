@@ -28,7 +28,9 @@ pub struct GoLink {
 
 /// The name a `go/` link opened through `url` was recorded under, if it is one.
 pub fn name_of_url(url: &str) -> Option<&str> {
-    let rest = url.strip_prefix("http://go/").or_else(|| url.strip_prefix("https://go/"))?;
+    let rest = url
+        .strip_prefix("http://go/")
+        .or_else(|| url.strip_prefix("https://go/"))?;
     let name = rest.trim_end_matches('/');
     (!name.is_empty() && !name.contains(char::is_whitespace)).then_some(name)
 }
@@ -41,7 +43,10 @@ pub fn parse_links(text: &str) -> Vec<(String, Option<String>)> {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .filter_map(|line| {
             let mut parts = line.splitn(2, char::is_whitespace);
-            let name = parts.next()?.trim_start_matches("go/").trim_end_matches('/');
+            let name = parts
+                .next()?
+                .trim_start_matches("go/")
+                .trim_end_matches('/');
             let target = parts.next().map(str::trim).filter(|t| !t.is_empty());
             (!name.is_empty()).then(|| (name.to_owned(), target.map(str::to_owned)))
         })
@@ -65,8 +70,16 @@ pub fn complete(typed: &str, links: &[GoLink], limit: usize) -> Vec<GoLink> {
             }
         })
         .collect();
-    matches.sort_by(|(ta, a), (tb, b)| ta.cmp(tb).then(b.uses.cmp(&a.uses)).then_with(|| a.name.cmp(&b.name)));
-    matches.into_iter().take(limit).map(|(_, link)| link.clone()).collect()
+    matches.sort_by(|(ta, a), (tb, b)| {
+        ta.cmp(tb)
+            .then(b.uses.cmp(&a.uses))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    matches
+        .into_iter()
+        .take(limit)
+        .map(|(_, link)| link.clone())
+        .collect()
 }
 
 /// The links file and the history, kept in memory; the history is written back on each use.
@@ -85,7 +98,13 @@ impl GoLinks {
             .and_then(|path| std::fs::read(path).ok())
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
-        Self { links_path, history_path, file: Vec::new(), file_stamp: None, history }
+        Self {
+            links_path,
+            history_path,
+            file: Vec::new(),
+            file_stamp: None,
+            history,
+        }
     }
 
     /// Re-reads the links file when its mtime changed (or it appeared or vanished).
@@ -96,7 +115,9 @@ impl GoLinks {
             return;
         }
         self.file_stamp = stamp;
-        self.file = std::fs::read_to_string(path).map(|text| parse_links(&text)).unwrap_or_default();
+        self.file = std::fs::read_to_string(path)
+            .map(|text| parse_links(&text))
+            .unwrap_or_default();
     }
 
     /// Every known link: the file's, plus any only in the history.
@@ -104,10 +125,19 @@ impl GoLinks {
         self.refresh_file();
         let mut out: BTreeMap<&str, GoLink> = BTreeMap::new();
         for (name, target) in &self.file {
-            out.entry(name).or_insert_with(|| GoLink { name: name.clone(), target: target.clone(), uses: 0 });
+            out.entry(name).or_insert_with(|| GoLink {
+                name: name.clone(),
+                target: target.clone(),
+                uses: 0,
+            });
         }
         for (name, uses) in &self.history {
-            out.entry(name).or_insert_with(|| GoLink { name: name.clone(), ..GoLink::default() }).uses = *uses;
+            out.entry(name)
+                .or_insert_with(|| GoLink {
+                    name: name.clone(),
+                    ..GoLink::default()
+                })
+                .uses = *uses;
         }
         out.into_values().collect()
     }
@@ -130,7 +160,10 @@ fn save(path: &Path, history: &BTreeMap<String, u32>) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(history).map_err(std::io::Error::other)?)?;
+    std::fs::write(
+        &tmp,
+        serde_json::to_vec_pretty(history).map_err(std::io::Error::other)?,
+    )?;
     std::fs::rename(tmp, path)
 }
 
@@ -154,7 +187,11 @@ mod tests {
     use super::*;
 
     fn link(name: &str, uses: u32) -> GoLink {
-        GoLink { name: name.into(), target: None, uses }
+        GoLink {
+            name: name.into(),
+            target: None,
+            uses,
+        }
     }
 
     fn names(links: &[GoLink]) -> Vec<&str> {
@@ -163,10 +200,22 @@ mod tests {
 
     #[test]
     fn prefix_matches_come_before_substrings_and_used_before_unused() {
-        let links = [link("gmail", 9), link("maps", 0), link("mail", 3), link("roadmap", 0), link("cal", 5)];
-        assert_eq!(names(&complete("ma", &links, 10)), ["mail", "maps", "gmail", "roadmap"]);
+        let links = [
+            link("gmail", 9),
+            link("maps", 0),
+            link("mail", 3),
+            link("roadmap", 0),
+            link("cal", 5),
+        ];
+        assert_eq!(
+            names(&complete("ma", &links, 10)),
+            ["mail", "maps", "gmail", "roadmap"]
+        );
         assert_eq!(names(&complete("MA", &links, 2)), ["mail", "maps"]);
-        assert_eq!(names(&complete("", &links, 10)), ["gmail", "cal", "mail", "maps", "roadmap"]);
+        assert_eq!(
+            names(&complete("", &links, 10)),
+            ["gmail", "cal", "mail", "maps", "roadmap"]
+        );
         assert!(complete("zzz", &links, 10).is_empty());
     }
 
@@ -194,7 +243,8 @@ mod tests {
 
     #[test]
     fn history_and_file_merge_and_history_persists() {
-        let dir = std::env::temp_dir().join(format!("talos-searchd-golinks-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("talos-searchd-golinks-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("dir");
         let file = dir.join("go-links");
@@ -207,13 +257,27 @@ mod tests {
         go.record("hermes");
         let all = go.all();
         assert_eq!(names(&all), ["cal", "hermes", "mail"]);
-        assert_eq!(all[2], GoLink { name: "mail".into(), target: Some("https://mail.example".into()), uses: 2 });
+        assert_eq!(
+            all[2],
+            GoLink {
+                name: "mail".into(),
+                target: Some("https://mail.example".into()),
+                uses: 2
+            }
+        );
 
         let mut again = GoLinks::new(Some(file.clone()), Some(history));
-        assert_eq!(again.all().iter().map(|l| l.uses).collect::<Vec<_>>(), [0, 1, 2]);
+        assert_eq!(
+            again.all().iter().map(|l| l.uses).collect::<Vec<_>>(),
+            [0, 1, 2]
+        );
 
         std::fs::remove_file(&file).expect("rm");
-        assert_eq!(names(&again.all()), ["hermes", "mail"], "a removed file drops its links");
+        assert_eq!(
+            names(&again.all()),
+            ["hermes", "mail"],
+            "a removed file drops its links"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

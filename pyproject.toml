@@ -36,8 +36,9 @@ target-version = "py310"
 src = ["src", "tests"]
 # Carried over verbatim from ~/dev/nixos, which lints them with its own
 # stricter config; keep them byte-identical rather than restyle them here.
-# tests/test_ci_gate.py is copied unchanged too; the gate lane checks it.
-extend-exclude = ["src/talos_bar/scripts", "tests/scripts", "tests/test_ci_gate.py"]
+# ci/, ci.py, and tests/test_ci_gate.py are copied unchanged too; checked with
+# --isolated --line-length 100 by the gate lane and soldr lint extra.
+extend-exclude = ["ci", "ci.py", "src/talos_bar/scripts", "tests/scripts", "tests/test_ci_gate.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "ANN"]

@@ -82,7 +82,8 @@ fn threshold_from(raw: Option<&str>) -> u8 {
 /// The filesystem the tab watches: `/`, or `TALOS_BAR_DISK_ROOT` for a data
 /// disk or a test fixture.
 pub fn root() -> std::path::PathBuf {
-    std::env::var_os("TALOS_BAR_DISK_ROOT").map_or_else(|| Path::new("/").to_path_buf(), std::path::PathBuf::from)
+    std::env::var_os("TALOS_BAR_DISK_ROOT")
+        .map_or_else(|| Path::new("/").to_path_buf(), std::path::PathBuf::from)
 }
 
 /// What the tab shows, or `None` when the disk is not under pressure.

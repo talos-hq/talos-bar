@@ -39,9 +39,11 @@
         talos-searchd = pkgs.rustPlatform.buildRustPackage {
           pname = "talos-searchd";
           version = (builtins.fromTOML (builtins.readFile ./searchd/Cargo.toml)).package.version;
-          src = ./searchd;
+          src = ./.;
+          cargoBuildFlags = [ "-p" "talos-searchd" ];
+          cargoTestFlags = [ "-p" "talos-searchd" ];
           cargoLock = {
-            lockFile = ./searchd/Cargo.lock;
+            lockFile = ./Cargo.lock;
             allowBuiltinFetchGit = true;
           };
           nativeBuildInputs = [ pkgs.pkg-config ];
