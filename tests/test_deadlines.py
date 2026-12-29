@@ -19,7 +19,14 @@ NOW = datetime(2026, 12, 17, 12, 0, tzinfo=PT)
 
 
 def git(root: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(
+        ["git", "-C", str(root), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    ).stdout
 
 
 @pytest.fixture
@@ -35,7 +42,11 @@ def store(tmp_path: Path) -> Store:
 
 def commits(s: Store) -> int:
     out = subprocess.run(
-        ["git", "-C", str(s.root), "rev-list", "--count", "HEAD"], capture_output=True, text=True
+        ["git", "-C", str(s.root), "rev-list", "--count", "HEAD"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     return int(out.stdout.strip() or 0) if out.returncode == 0 else 0
 

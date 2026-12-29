@@ -21,7 +21,7 @@ talos-tasks = "talos_bar.tasks_md:main"
 talos-deadlines = "talos_bar.deadlines.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "pyrighter @ https://github.com/forge-ci/pyrighter/releases/download/v0.3.0/pyrighter-0.3.0-py3-none-any.whl"]
+dev = ["pytest>=8", "ruff>=0.6", "pyrighter @ https://github.com/forge-ci/pyrighter/releases/download/v0.4.0/pyrighter-0.4.0-py3-none-any.whl"]
 
 [build-system]
 requires = ["hatchling>=1.26"]

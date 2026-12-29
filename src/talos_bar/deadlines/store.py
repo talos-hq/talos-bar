@@ -122,6 +122,8 @@ class Store:
                 ["git", "-C", str(self.root), *args],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout,
                 check=False,
             )
@@ -322,6 +324,8 @@ class Store:
                 ["git", "-C", str(self.root), "rev-list", "--count", "@{u}..HEAD"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=10,
                 check=False,
             )

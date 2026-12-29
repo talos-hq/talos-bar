@@ -447,6 +447,7 @@ def main() -> int:
         feed.run()
     except KeyboardInterrupt:
         feed.stop()
+        raise
     return 0
 
 

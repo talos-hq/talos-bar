@@ -43,6 +43,8 @@ def git(*args: str, timeout: float = 20) -> bool:
             ["git", "-C", str(REPO), *args],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             check=False,
         )
@@ -184,6 +186,8 @@ def unpushed() -> int:
             ["git", "-C", str(REPO), "rev-list", "--count", "@{u}..HEAD"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             check=False,
         )
@@ -238,7 +242,8 @@ def main(argv: list[str]) -> int:
     lines, tasks = doc.lines, doc.tasks
     if cmd in ("add", "add64"):
         # add64: the widget passes text base64-encoded, so no shell quoting.
-        raw = " ".join(argv[2:])
+        words = argv[2:]
+        raw = " ".join(words)
         if cmd == "add64":
             raw = base64.b64decode(raw).decode()
         text = raw.strip().replace("\n", " ")

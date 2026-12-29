@@ -19,6 +19,7 @@ import fnmatch
 import hashlib
 import json
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -63,9 +64,17 @@ class _RawContract(TypedDict):
 
 
 def git(*args: str, check: bool = True) -> str:
-    proc = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=False)
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
     if check and proc.returncode != 0:
-        raise SystemExit(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
+        raise SystemExit(f"git {shlex.join(args)} failed: {proc.stderr.strip()}")
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
@@ -311,7 +320,7 @@ def post_status(contract: Contract, sha: str, summary: str, remote: str | None =
     proc = subprocess.run(
         ["gh", "api", f"repos/{match.group(1)}/statuses/{sha}", "-X", "POST", "-f", "state=success",
          "-f", f"context={contract.gate['status_context']}", "-f", f"description={summary[:140]}"],
-        cwd=ROOT, capture_output=True, text=True, check=False,
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )  # fmt: skip
     return proc.returncode == 0
 
