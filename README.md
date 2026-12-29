@@ -61,7 +61,7 @@ ln -s "$PWD/docs/agents/tasks-md" ~/.hermes/skills/productivity/tasks-md
 uv sync
 uv run talos-bar            # run the bar
 uv run ruff check . && uv run ruff format --check .
-uv run basedpyright         # strict mode
+uv run pyrighter --baselinemode lock  # strict mode
 uv run pytest
 ```
 

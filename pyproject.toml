@@ -21,7 +21,7 @@ talos-tasks = "talos_bar.tasks_md:main"
 talos-deadlines = "talos_bar.deadlines.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "basedpyright>=1.20"]
+dev = ["pytest>=8", "ruff>=0.6", "pyrighter @ https://github.com/forge-ci/pyrighter/releases/download/v0.3.0/pyrighter-0.3.0-py3-none-any.whl"]
 
 [build-system]
 requires = ["hatchling>=1.26"]
@@ -42,7 +42,7 @@ extend-exclude = ["src/talos_bar/scripts", "tests/scripts", "tests/test_ci_gate.
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "ANN"]
 
-[tool.basedpyright]
+[tool.pyrighter]
 include = ["src", "tests"]
 exclude = ["src/talos_bar/scripts", "tests/scripts", "tests/test_ci_gate.py"]
 pythonVersion = "3.10"
