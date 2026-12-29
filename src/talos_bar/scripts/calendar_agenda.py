@@ -6,10 +6,11 @@ Prints one JSON `Feed` for the panel widget, which reruns this every 30 s.
 import html
 import json
 import re
-from dataclasses import asdict, dataclass, replace
-from datetime import UTC, date, datetime, time, timedelta
-from enum import StrEnum
+from dataclasses import dataclass, replace
+from datetime import date, datetime, time, timedelta, timezone
+from enum import Enum
 from pathlib import Path
+from typing import TypedDict
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from booking_merge import Booking, booking_title, load_bookings, match
@@ -40,7 +41,7 @@ BREAK_PATTERN = re.compile(r"<\s*(?:br|/p|/div|/li)\s*/?>", re.IGNORECASE)
 FOLLOWING_WINDOW = timedelta(hours=1)
 
 
-class Status(StrEnum):
+class Status(Enum):
     """Where an event sits relative to now."""
 
     PAST = "past"
@@ -49,7 +50,7 @@ class Status(StrEnum):
     ALL_DAY = "all-day"
 
 
-class LinkKind(StrEnum):
+class LinkKind(Enum):
     """What clicking an agenda row opens."""
 
     ZOOM = "Zoom"
@@ -311,7 +312,7 @@ def _rows_on(events: list[IcalEvent], day: date, now: datetime) -> list[Row]:
 
 def _next_hour_label(events: list[IcalEvent], rows: list[Row], now: datetime) -> str:
     local_day = now.astimezone().date()
-    cutoff = now.astimezone(UTC) + timedelta(hours=1)
+    cutoff = now.astimezone(timezone.utc) + timedelta(hours=1)
     if cutoff.astimezone().date() > local_day:
         rows = rows + _rows_on(events, local_day + timedelta(days=1), now)
     booking = min(
@@ -379,7 +380,7 @@ def today_agenda(events: list[IcalEvent], now: datetime) -> Feed:
         label = (
             "Now"
             if chosen.status is Status.CURRENT
-            else _clock(_local(datetime.fromtimestamp(chosen.start, UTC)))
+            else _clock(_local(datetime.fromtimestamp(chosen.start, timezone.utc)))
         )
         countdown = _countdown(chosen, now)
     return Feed(
@@ -457,8 +458,8 @@ def with_bookings(events: list[IcalEvent], bookings: list[Booking]) -> list[Ical
     extra = [
         IcalEvent(
             summary=booking_title(booking),
-            start=datetime.fromtimestamp(booking.start, UTC),
-            end=datetime.fromtimestamp(booking.end, UTC),
+            start=datetime.fromtimestamp(booking.start, timezone.utc),
+            end=datetime.fromtimestamp(booking.end, timezone.utc),
             duration=None,
             cancelled=False,
             location=_booking_zoom(booking),
@@ -517,21 +518,97 @@ def agenda_with_bookings(events: list[IcalEvent], bookings: list[Booking], now: 
     return annotate(today_agenda(with_bookings(events, bookings), now), bookings)
 
 
+class RowWire(TypedDict):
+    title: str
+    time: str
+    start: float
+    end: float
+    all_day: bool
+    status: str
+    meeting: bool
+    location: str
+    url: str
+    link_kind: str
+    join_url: str
+    details: str
+    emails: list[str]
+    phones: list[str]
+    tomorrow: bool
+    payment_label: str
+    payment_state: str
+    visit_status: str
+
+
+class FeedWire(TypedDict):
+    date: str
+    events: list[RowWire]
+    done: list[RowWire]
+    tomorrow: list[RowWire]
+    next: RowWire | None
+    live: bool
+    following: RowWire | None
+    next_label: str
+    countdown: str
+    error: str
+    next_hour_label: str
+    free_label: str
+
+
+def _row_to_wire(row: Row) -> RowWire:  # pyrighter: edge
+    return {
+        "title": row.title,
+        "time": row.time,
+        "start": row.start,
+        "end": row.end,
+        "all_day": row.all_day,
+        "status": row.status.value,
+        "meeting": row.meeting,
+        "location": row.location,
+        "url": row.url,
+        "link_kind": row.link_kind.value,
+        "join_url": row.join_url,
+        "details": row.details,
+        "emails": row.emails,
+        "phones": row.phones,
+        "tomorrow": row.tomorrow,
+        "payment_label": row.payment_label,
+        "payment_state": row.payment_state,
+        "visit_status": row.visit_status,
+    }
+
+
+def _feed_to_wire(feed: Feed) -> FeedWire:  # pyrighter: edge
+    return {
+        "date": feed.date,
+        "events": [_row_to_wire(r) for r in feed.events],
+        "done": [_row_to_wire(r) for r in feed.done],
+        "tomorrow": [_row_to_wire(r) for r in feed.tomorrow],
+        "next": _row_to_wire(feed.next) if feed.next is not None else None,
+        "live": feed.live,
+        "following": _row_to_wire(feed.following) if feed.following is not None else None,
+        "next_label": feed.next_label,
+        "countdown": feed.countdown,
+        "error": feed.error,
+        "next_hour_label": feed.next_hour_label,
+        "free_label": feed.free_label,
+    }
+
+
 def main() -> None:
     """Print the feed for the current moment."""
     bookings = load_bookings()
     try:
-        feed = agenda_with_bookings(parse_events(SOURCE.read_bytes()), bookings, datetime.now(UTC))
+        feed = agenda_with_bookings(parse_events(SOURCE.read_bytes()), bookings, datetime.now(timezone.utc))
     except FileNotFoundError:
         feed = (
-            agenda_with_bookings([], bookings, datetime.now(UTC))
+            agenda_with_bookings([], bookings, datetime.now(timezone.utc))
             if bookings
             else _failure("Waiting for sync", "Waiting for the first calendar sync.")
         )
     except (OSError, ValueError):  # ParseError is a ValueError
         # Do not log calendar contents, private meeting URLs, or parser exceptions.
         feed = _failure("Calendar unavailable", "Calendar could not be read. The sync will retry.")
-    print(json.dumps(asdict(feed)))  # noqa: T201 -- stdout is the widget's feed
+    print(json.dumps(_feed_to_wire(feed)))  # noqa: T201 -- stdout is the widget's feed
 
 
 if __name__ == "__main__":

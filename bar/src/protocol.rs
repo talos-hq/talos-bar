@@ -21,10 +21,20 @@ pub struct ClientUpdate {
     pub release_url: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ActorRole {
+    Owner,
+    Instructor,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Actor {
-    pub role: String,
+    pub role: ActorRole,
     pub slug: String,
     pub display_name: String,
     pub tz: String,
@@ -50,20 +60,34 @@ pub struct Capabilities {
     pub tasks: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum BadgeTone {
+    Paid,
+    Unpaid,
+    Warn,
+    Info,
+    #[default]
+    Neutral,
+    Error,
+    #[serde(other)]
+    Unknown,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Badge {
     pub text: String,
-    pub tone: String,
+    pub tone: BadgeTone,
     pub color: String,
     pub tooltip: String,
 }
 
 impl Badge {
-    pub fn normalized_tone(&self) -> &str {
-        match self.tone.as_str() {
-            "paid" | "unpaid" | "warn" | "info" | "neutral" | "error" => self.tone.as_str(),
-            _ => "neutral",
+    pub const fn normalized_tone(&self) -> BadgeTone {
+        match self.tone {
+            BadgeTone::Unknown => BadgeTone::Neutral,
+            known => known,
         }
     }
 }
@@ -75,11 +99,54 @@ pub struct Contacts {
     pub phones: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AgendaSource {
+    Booking,
+    Calendar,
+    Merged,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum LinkKind {
+    #[serde(rename = "Zoom")]
+    Zoom,
+    #[serde(rename = "Calendar")]
+    Calendar,
+    #[default]
+    #[serde(other)]
+    None,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum VisitStatus {
+    #[serde(rename = "New")]
+    New,
+    #[serde(rename = "Returning")]
+    Returning,
+    #[default]
+    #[serde(other)]
+    None,
+}
+
+impl VisitStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::New => "New",
+            Self::Returning => "Returning",
+            Self::None => "",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct AgendaItem {
     pub id: String,
-    pub source: String,
+    pub source: AgendaSource,
     pub title: String,
     pub start_utc: String,
     pub end_utc: String,
@@ -88,33 +155,55 @@ pub struct AgendaItem {
     pub opaque: bool,
     pub location: String,
     pub url: String,
-    pub link_kind: String,
+    pub link_kind: LinkKind,
     pub join_url: String,
     pub web_join_url: String,
     pub details: String,
     pub contacts: Contacts,
     pub badges: Vec<Badge>,
-    pub visit_status: String,
+    pub visit_status: VisitStatus,
     pub instructor_name: String,
     pub booking_id: Option<i64>,
     pub session_block: Option<serde_json::Value>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceStatus {
+    Ok,
+    CalendarDegraded,
+    Offline,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct AgendaState {
-    pub source_status: String,
+    pub source_status: SourceStatus,
     pub source_detail: String,
     pub free_until_utc: Option<String>,
     pub events: Vec<AgendaItem>,
     pub tomorrow: Vec<AgendaItem>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AlertSeverity {
+    #[default]
+    Info,
+    Warn,
+    Critical,
+    #[serde(other)]
+    Unknown,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct AlertItem {
     pub id: String,
-    pub severity: String,
+    pub severity: AlertSeverity,
     pub label: String,
     pub tooltip: String,
     pub action_url: String,
@@ -122,10 +211,10 @@ pub struct AlertItem {
 }
 
 impl AlertItem {
-    pub fn normalized_severity(&self) -> &str {
-        match self.severity.as_str() {
-            "info" | "warn" | "critical" => self.severity.as_str(),
-            _ => "info",
+    pub const fn normalized_severity(&self) -> AlertSeverity {
+        match self.severity {
+            AlertSeverity::Unknown => AlertSeverity::Info,
+            known => known,
         }
     }
 }
@@ -199,7 +288,7 @@ pub fn parse_state(raw: &str) -> Result<RemoteState, String> {
     if !(15..=86400).contains(&state.ttl_seconds) {
         return Err("ttl_seconds out of range".to_owned());
     }
-    if !matches!(state.actor.role.as_str(), "owner" | "instructor") {
+    if !matches!(state.actor.role, ActorRole::Owner | ActorRole::Instructor) {
         return Err(format!("invalid actor.role {:?}", state.actor.role));
     }
     if state.actor.slug.is_empty()
@@ -215,8 +304,8 @@ pub fn parse_state(raw: &str) -> Result<RemoteState, String> {
         ));
     }
     if !matches!(
-        state.agenda.source_status.as_str(),
-        "ok" | "calendar_degraded" | "offline"
+        state.agenda.source_status,
+        SourceStatus::Ok | SourceStatus::CalendarDegraded | SourceStatus::Offline
     ) {
         return Err(format!(
             "invalid agenda.source_status {:?}",
@@ -316,10 +405,10 @@ mod tests {
         ))
         .expect("parses future fixture");
         assert_eq!(state.schema_version, "1.2");
-        assert_eq!(state.alerts[0].normalized_severity(), "info");
+        assert_eq!(state.alerts[0].normalized_severity(), AlertSeverity::Info);
         assert_eq!(
             state.agenda.events[0].badges[0].normalized_tone(),
-            "neutral"
+            BadgeTone::Neutral
         );
     }
 

@@ -30,6 +30,7 @@
 //! panel = "#2a2e32"                      # drop-down panels' fill (default: background)
 //! ```
 
+use crate::env_keys::{EnvKey, xdg_dir};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -212,10 +213,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
 }
 
 pub fn default_path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    let base = xdg_dir(EnvKey::XdgConfigHome, ".config")?;
     Some(base.join("talos-bar").join("config.toml"))
 }
 

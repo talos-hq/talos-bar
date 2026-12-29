@@ -3,7 +3,9 @@
 //! makes searchd broadcast the same `{"event":"show"}` its hotkey does, so the resident
 //! popover opens exactly as for Meta+Space; the bar never starts a popover itself.
 
+use crate::env_keys::EnvKey;
 use kernal_api::platform::ipc::{Endpoint, Stream};
+use serde::Deserialize;
 use std::io::{self, BufRead as _, BufReader, Write as _};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -45,16 +47,21 @@ pub fn request(endpoint: &Endpoint, op: &str) -> io::Result<u64> {
     parse_reply(&line)
 }
 
+#[derive(Deserialize)]
+struct StatusReply {
+    subscribers: Option<u64>,
+    error: Option<String>,
+}
+
 /// `{"ok":true,"subscribers":N}` → N. A searchd without the op answers `{"error":...}`.
 pub fn parse_reply(line: &str) -> io::Result<u64> {
-    let reply: serde_json::Value = serde_json::from_str(line).map_err(io::Error::other)?;
-    if let Some(error) = reply.get("error") {
+    let reply: StatusReply = serde_json::from_str(line).map_err(io::Error::other)?;
+    if let Some(error) = reply.error {
         return Err(io::Error::other(format!("talos-searchd: {error}")));
     }
     reply
-        .get("subscribers")
-        .and_then(serde_json::Value::as_u64)
-        .ok_or_else(|| io::Error::other(format!("talos-searchd: unexpected reply {reply}")))
+        .subscribers
+        .ok_or_else(|| io::Error::other(format!("talos-searchd: unexpected reply {line}")))
 }
 
 /// Poll `status` forever into `cell`; logs only on changes.
@@ -85,7 +92,8 @@ pub fn poll_forever(endpoint: &Endpoint, cell: &Arc<Mutex<Status>>) {
 }
 
 pub fn default_endpoint() -> String {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+    let dir = EnvKey::XdgRuntimeDir
+        .var_os()
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
     kernal_api::platform::ipc::EndpointAddressCandidates::new(

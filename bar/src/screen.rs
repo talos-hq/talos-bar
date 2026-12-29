@@ -10,6 +10,7 @@
 //! The right-click screen menu saves its pick to the same state file, in the same format
 //! (the output name and a newline), so the Qt bar and this one share the choice ([`save`]).
 
+use crate::env_keys::{EnvKey, xdg_dir};
 use kernal_api::gfx::{Monitor, MonitorInfo};
 
 /// An output as the bar lists it: its name and whether the dock is on it now.
@@ -45,10 +46,7 @@ pub fn monitor(name: Option<String>) -> Monitor {
 
 /// The Qt bar's saved choice file.
 fn state_file() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
+    let base = xdg_dir(EnvKey::XdgStateHome, ".local/state")?;
     Some(base.join("talos-bar").join("screen"))
 }
 
@@ -78,7 +76,7 @@ pub fn return_to<'a>(wanted: Option<&'a str>, monitors: &[Output]) -> Option<&'a
 /// The output named by config, the Qt bar's saved choice, then `TALOS_BAR_SCREEN`.
 pub fn configured(config: Option<&str>) -> Option<String> {
     let saved = state_file().and_then(|path| std::fs::read_to_string(path).ok());
-    let env = std::env::var("TALOS_BAR_SCREEN").ok();
+    let env = EnvKey::TalosBarScreen.var();
     choose(config, saved.as_deref(), env.as_deref())
 }
 

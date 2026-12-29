@@ -14,11 +14,14 @@ open items an agent has claimed.
 
 import base64
 import json
-import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import Enum
 from hashlib import sha256
 from pathlib import Path
 from typing import TypedDict, cast
 
+from talos_bar import _env
 from talos_bar.glue import Context, Output, action, every, item, popup, run, run_script
 from talos_bar.tasks_board import (
     BoardPayload,
@@ -34,8 +37,8 @@ from talos_bar.tasks_board import (
 )
 from talos_bar.tasks_md import claimed_open, merge
 
-CMD = os.environ.get("TALOS_BAR_TASKS_CMD", "")
-REPO = Path(os.environ.get("TASKS_REPO", Path.home() / "dev" / "tasks"))
+CMD = _env.get(_env.EnvKey.TALOS_BAR_TASKS_CMD)
+REPO = _env.get_path(_env.EnvKey.TASKS_REPO, Path.home() / "dev" / "tasks")
 ENABLED = bool(CMD) or (REPO / ".git").exists()
 
 
@@ -45,17 +48,61 @@ class _SaveLineage(TypedDict):
     draft: str  # the editor text that save was given, before merging
 
 
-class TaskLine(TypedDict, total=False):
-    check: bool | None  # None: a plain bullet, not a checkbox
+@dataclass(frozen=True, slots=True)
+class TaskEntry:
+    """One top-level entry from `tasks_cli list`."""
+
     text: str
+    check: bool | None = None
 
 
-class TaskList(TypedDict, total=False):
-    """`tasks_cli list` output."""
+@dataclass(frozen=True, slots=True)
+class TaskListData:
+    """Typed `tasks_cli list` payload."""
 
-    open: int
-    synced: bool
-    top: list[TaskLine]
+    open: int = 0
+    synced: bool = True
+    top: tuple[TaskEntry, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class SaveRequest:
+    """Payload sent by Tasks.qml on explicit/auto save."""
+
+    text: str
+    base: str
+
+
+class BoardOpKind(Enum):
+    """Supported structured board mutations from Tasks.qml."""
+
+    TOGGLE = "toggle"
+    CONVERT = "convert"
+    EDIT = "edit"
+    ADD = "add"
+    ADD_SECTION = "add_section"
+    DELETE = "delete"
+
+
+class EntryKind(Enum):
+    """Supported entry types added to a TASKS.md section."""
+
+    TASK = "task"
+    BULLET = "bullet"
+
+
+@dataclass(frozen=True, slots=True)
+class BoardOpRequest:
+    """Typed board operation parsed at the QML JSON boundary."""
+
+    op: BoardOpKind
+    line: int | None = None
+    body: str = ""
+    entry_kind: EntryKind = EntryKind.TASK
+    section_line: int = -1
+    title: str = ""
+    text: str | None = None
+    base: str | None = None
 
 
 class Editor(TypedDict):
@@ -63,6 +110,82 @@ class Editor(TypedDict):
     text: str
     synced: bool
     board: BoardPayload
+
+
+def _as_mapping(raw: object) -> Mapping[str, object]:  # pyrighter: edge
+    if not isinstance(raw, Mapping):
+        raise ValueError("expected JSON object")
+    data = cast("Mapping[object, object]", raw)
+    if not all(isinstance(k, str) for k in data):
+        raise ValueError("expected JSON object with string keys")
+    return cast("Mapping[str, object]", data)
+
+
+def _opt_str(raw: Mapping[str, object], key: str, default: str = "") -> str:  # pyrighter: edge
+    val = raw.get(key)
+    return default if val is None else str(val)
+
+
+def _opt_int(raw: Mapping[str, object], key: str, default: int) -> int:  # pyrighter: edge
+    val = raw.get(key)
+    return default if val is None else int(str(val))
+
+
+def parse_task_list(raw: str) -> TaskListData:
+    """Parse `tasks_cli list` JSON stdout into a frozen TaskListData."""
+    loaded = cast("object", json.loads(raw or "{}"))
+    obj: Mapping[str, object] = _as_mapping(loaded) if isinstance(loaded, Mapping) else {}
+    open_val = obj.get("open")
+    open_count = open_val if isinstance(open_val, int) and not isinstance(open_val, bool) else 0
+    synced_val = obj.get("synced")
+    synced = synced_val if isinstance(synced_val, bool) else True
+    top_raw = obj.get("top")
+    entries: list[TaskEntry] = []
+    if isinstance(top_raw, list):
+        for entry in cast("list[object]", top_raw):
+            if not isinstance(entry, Mapping):
+                continue
+            item_map = _as_mapping(entry)
+            chk = item_map.get("check")
+            entries.append(
+                TaskEntry(
+                    text=_opt_str(item_map, "text"),
+                    check=chk if isinstance(chk, bool) else None,
+                )
+            )
+    return TaskListData(open=open_count, synced=synced, top=tuple(entries))
+
+
+def parse_save_request(payload: str) -> SaveRequest:
+    """Parse the QML save payload JSON into a SaveRequest."""
+    obj = _as_mapping(cast("object", json.loads(payload)))
+    return SaveRequest(text=str(obj["text"]), base=str(obj["base"]))
+
+
+def parse_board_op(payload: str) -> BoardOpRequest:
+    """Parse a QML board_op payload JSON into a typed BoardOpRequest."""
+    obj = _as_mapping(cast("object", json.loads(payload)))
+    op_raw = _opt_str(obj, "op")
+    try:
+        op = BoardOpKind(op_raw)
+    except ValueError as exc:
+        raise ValueError(f"unknown board operation: {op_raw!r}") from exc
+    line_raw = obj.get("line")
+    line = int(str(line_raw)) if line_raw is not None else None
+    text_raw = obj.get("text")
+    base_raw = obj.get("base")
+    kind_raw = _opt_str(obj, "kind", EntryKind.TASK.value)
+    entry_kind = EntryKind.BULLET if kind_raw == EntryKind.BULLET.value else EntryKind.TASK
+    return BoardOpRequest(
+        op=op,
+        line=line,
+        body=_opt_str(obj, "body"),
+        entry_kind=entry_kind,
+        section_line=_opt_int(obj, "sectionLine", -1),
+        title=_opt_str(obj, "title"),
+        text=str(text_raw) if text_raw is not None else None,
+        base=str(base_raw) if base_raw is not None else None,
+    )
 
 
 def _tasks(*args: str) -> str:
@@ -73,8 +196,8 @@ def _tasks(*args: str) -> str:
     return result.removesuffix("\n") if args == ("read",) else result
 
 
-def _list(ctx: Context) -> TaskList:
-    data = cast("TaskList", json.loads(_tasks("list") or "{}"))
+def _list(ctx: Context) -> TaskListData:
+    data = parse_task_list(_tasks("list"))
     ctx.cache["tasks"] = data
     return data
 
@@ -84,7 +207,7 @@ def _stats_for(text: str) -> GameStats:
 
 
 def _tooltip(
-    data: TaskList,
+    data: TaskListData,
     claimed: dict[str, list[str]] | None = None,
     stats: GameStats | None = None,
 ) -> str:
@@ -96,13 +219,12 @@ def _tooltip(
         if stats["streakDays"] > 0:
             header += f" · 🔥 {stats['streakDays']}d"
         rows.append(header)
-    for t in data.get("top", []):
-        text = t.get("text", "")
-        agents = claimed.get(text)
+    for entry in data.top:
+        agents = claimed.get(entry.text)
         mark = f"  ⚙ {', '.join(agents)}" if agents else ""
-        rows.append(f"{marks.get(t.get('check'), '•')} {text}{mark}")
+        rows.append(f"{marks.get(entry.check, '•')} {entry.text}{mark}")
     tip = "\n".join(rows) or "Nothing yet"
-    return tip if data.get("synced", True) else tip + "\nedits waiting for the next sync"
+    return tip if data.synced else tip + "\nedits waiting for the next sync"
 
 
 def _local_text() -> str:
@@ -160,27 +282,29 @@ def _persist_text(ctx: Context, text: str, base: str) -> None:
         _tasks("save64", encoded, base64.b64encode(current.encode()).decode())
 
 
-def _apply_board_op(text: str, req: dict[str, object]) -> str:
-    op = str(req.get("op", ""))
-    if op == "toggle":
-        updated, _, _ = toggle_line(text, int(str(req["line"])))
+def _entry_kind_wire(kind: EntryKind) -> str:  # pyrighter: edge
+    return kind.value
+
+
+def _apply_board_op(text: str, req: BoardOpRequest) -> str:
+    if req.op is BoardOpKind.TOGGLE:
+        assert req.line is not None
+        updated, _, _ = toggle_line(text, req.line)
         return updated
-    if op == "convert":
-        return convert_bullet_to_task(text, int(str(req["line"])))
-    if op == "edit":
-        return edit_line_text(text, int(str(req["line"])), str(req.get("body", "")))
-    if op == "add":
-        return add_entry(
-            text,
-            str(req.get("body", "")),
-            kind=str(req.get("kind", "task")),
-            section_line=int(str(req.get("sectionLine", -1))),
-        )
-    if op == "add_section":
-        return add_section(text, str(req.get("title", "")))
-    if op == "delete":
-        return delete_line(text, int(str(req["line"])))
-    raise ValueError(f"unknown board operation: {op!r}")
+    if req.op is BoardOpKind.CONVERT:
+        assert req.line is not None
+        return convert_bullet_to_task(text, req.line)
+    if req.op is BoardOpKind.EDIT:
+        assert req.line is not None
+        return edit_line_text(text, req.line, req.body)
+    if req.op is BoardOpKind.ADD:
+        return add_entry(text, req.body, kind=_entry_kind_wire(req.entry_kind), section_line=req.section_line)
+    if req.op is BoardOpKind.ADD_SECTION:
+        return add_section(text, req.title)
+    if req.op is BoardOpKind.DELETE:
+        assert req.line is not None
+        return delete_line(text, req.line)
+    raise ValueError(f"unknown board operation: {req.op!r}")
 
 
 if ENABLED:
@@ -193,39 +317,39 @@ if ENABLED:
         claimed = _claimed(raw)
         stats = _stats_for(raw) if raw else None
         out: Output = {
-            "text": str(data.get("open", 0)),
+            "text": str(data.open),
             "icon": "view-task",
             "tooltip": _tooltip(data, claimed, stats),
         }
         if claimed:
             out["badge"] = f"⚙{len(claimed)}"  # open items an agent is working on
             out["badge_color"] = "#8e6cef"
-        if not data.get("synced", True):
+        if not data.synced:
             out["dot"] = "#f67400"  # amber: committed locally, not pushed yet
         return out
 
     @popup("tasks")
     def editor(ctx: Context) -> Editor:
         cached = ctx.cache.get("tasks")
-        data = cast("TaskList", cached) if isinstance(cached, dict) else _list(ctx)
+        data = cached if isinstance(cached, TaskListData) else _list(ctx)
         text = _tasks("read")
         stats = _stats_for(text)
         return {
             "component": "Tasks.qml",
             "text": text,
-            "synced": data.get("synced", True),
+            "synced": data.synced,
             "board": parse_board(text, stats),
         }
 
     @action("tasks", "save")
     def save(ctx: Context, payload: str) -> None:
-        edit = cast("dict[str, str]", json.loads(payload))
-        _persist_text(ctx, edit["text"], edit["base"])
+        edit = parse_save_request(payload)
+        _persist_text(ctx, edit.text, edit.base)
 
     @action("tasks", "board_op")
     def board_op(ctx: Context, payload: str) -> None:
-        req = cast("dict[str, object]", json.loads(payload))
-        src = str(req["text"]) if "text" in req else _tasks("read")
-        base = str(req.get("base", src))
+        req = parse_board_op(payload)
+        src = req.text if req.text is not None else _tasks("read")
+        base = req.base if req.base is not None else src
         updated = _apply_board_op(src, req)
         _persist_text(ctx, updated, base)

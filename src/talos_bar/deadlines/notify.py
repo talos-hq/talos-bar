@@ -19,6 +19,7 @@ from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import cast
 
+from talos_bar import _env
 from talos_bar.deadlines import model
 from talos_bar.deadlines.store import Store
 
@@ -35,8 +36,8 @@ NAG = timedelta(minutes=30)
 
 
 def default_state() -> Path:
-    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-    return Path(base) / "talos-deadlines" / "notified.json"
+    base = _env.get_path(_env.EnvKey.XDG_STATE_HOME, Path.home() / ".local" / "state")
+    return base / "talos-deadlines" / "notified.json"
 
 
 def _load(path: Path) -> set[str]:
@@ -85,7 +86,7 @@ def _notices(ob: model.Obligation, now: datetime, sent: set[str], store: Store) 
                 "critical",
             )
         ]
-    if now >= start or model.stage(ob, now) == "due":
+    if now >= start or model.stage(ob, now) is model.Stage.DUE:
         mark_ladder()
         key = f"{prefix}:due"
         if key in sent:

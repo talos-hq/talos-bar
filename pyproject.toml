@@ -44,8 +44,9 @@ extend-exclude = ["ci", "ci.py", "src/talos_bar/scripts", "tests/scripts", "test
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "ANN"]
 
 [tool.pyrighter]
-include = ["src", "tests"]
-exclude = ["src/talos_bar/scripts", "tests/scripts", "tests/test_ci_gate.py"]
+include = ["src", "tests", "ci"]
+exclude = ["tests/scripts", "tests/test_ci_gate.py"]
+extraPaths = ["src/talos_bar/scripts"]
 pythonVersion = "3.10"
 typeCheckingMode = "strict"
 reportMissingTypeStubs = false

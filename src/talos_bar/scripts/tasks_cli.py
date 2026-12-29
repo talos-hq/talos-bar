@@ -19,15 +19,18 @@ times a day. A failed sync loses nothing: the commits wait for the next.
 import base64
 import contextlib
 import json
-import os
 import re
 import subprocess
 import sys
+from collections.abc import Generator
+from dataclasses import dataclass
 from pathlib import Path
+from typing import TypedDict
 
+from _env import EnvKey, get_path
 from markdown_it import MarkdownIt
 
-REPO = Path(os.environ.get("TASKS_REPO", Path.home() / "dev" / "tasks"))
+REPO = get_path(EnvKey.TASKS_REPO, Path.home() / "dev" / "tasks")
 FILE = REPO / "TASKS.md"
 REMOTE = "https://github.com/zackees/tasks.git"
 # The bullet is optional: the file also has bulletless "  [ ] text" lines.
@@ -49,7 +52,7 @@ def git(*args: str, timeout: float = 20) -> bool:
 
 
 @contextlib.contextmanager
-def locked():
+def locked() -> Generator[None, None, None]:
     """Serialise with agents' `talos-tasks` writes (talos_bar/tasks_md.py)."""
     git_dir = REPO / ".git"
     path = (git_dir if git_dir.is_dir() else REPO) / "tasks.lock"
@@ -98,17 +101,48 @@ def push() -> bool:
     return git("push", "-q", "origin", "HEAD")
 
 
-def read() -> tuple[list[str], list[tuple[int, bool, str]]]:
+@dataclass(frozen=True, slots=True)
+class TaskRecord:
+    line_index: int
+    done: bool
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class TaskFile:
+    lines: list[str]
+    tasks: list[TaskRecord]
+
+
+class TaskWire(TypedDict):
+    index: int
+    done: bool
+    text: str
+
+
+class TopItemWire(TypedDict):
+    text: str
+    check: bool | None
+
+
+class ListOutputWire(TypedDict):
+    tasks: list[TaskWire]
+    open: int
+    synced: bool
+    top: list[TopItemWire]
+
+
+def read() -> TaskFile:
     lines = FILE.read_text().splitlines() if FILE.exists() else ["# Tasks", ""]
-    tasks = []
+    tasks: list[TaskRecord] = []
     for i, line in enumerate(lines):
         m = TASK.match(line)
         if m:
-            tasks.append((i, m.group(1) != " ", m.group(2)))
-    return lines, tasks
+            tasks.append(TaskRecord(line_index=i, done=m.group(1) != " ", text=m.group(2)))
+    return TaskFile(lines=lines, tasks=tasks)
 
 
-def top_level() -> list[dict[str, object]]:
+def top_level() -> list[TopItemWire]:
     """The file's outermost list items, for the widget's hover.
 
     markdown-it is CommonMark: there is no such thing as invalid input, so a
@@ -119,7 +153,7 @@ def top_level() -> list[dict[str, object]]:
     if not FILE.exists():
         return []
     tokens = MarkdownIt("commonmark").parse(FILE.read_text())
-    items: list[dict[str, object]] = []
+    items: list[TopItemWire] = []
     depth = 0  # nesting of list items around the current token
     want = False  # the next inline token is a top-level item's first line
     for tok in tokens:
@@ -183,17 +217,16 @@ def main(argv: list[str]) -> int:
         ok = pull()
         return 0 if push() and ok else 1
     if cmd == "list":
-        _, tasks = read()
-        print(
-            json.dumps(
-                {
-                    "tasks": [{"index": n, "done": d, "text": t} for n, (_, d, t) in enumerate(tasks)],
-                    "open": sum(1 for _, d, _ in tasks if not d),
-                    "synced": unpushed() == 0,
-                    "top": top_level(),
-                }
-            )
-        )
+        doc = read()
+        payload: ListOutputWire = {
+            "tasks": [
+                {"index": n, "done": item.done, "text": item.text} for n, item in enumerate(doc.tasks)
+            ],
+            "open": sum(1 for item in doc.tasks if not item.done),
+            "synced": unpushed() == 0,
+            "top": top_level(),
+        }
+        print(json.dumps(payload))
         return 0
     if cmd == "read":
         print(FILE.read_text() if FILE.exists() else "", end="")
@@ -201,7 +234,8 @@ def main(argv: list[str]) -> int:
     if cmd == "save64":
         with locked():
             return save64(argv)
-    lines, tasks = read()
+    doc = read()
+    lines, tasks = doc.lines, doc.tasks
     if cmd in ("add", "add64"):
         # add64: the widget passes text base64-encoded, so no shell quoting.
         raw = " ".join(argv[2:])
@@ -211,7 +245,7 @@ def main(argv: list[str]) -> int:
         if not text:
             return 1
         # New tasks go after the last task line, or at the end.
-        at = tasks[-1][0] + 1 if tasks else len(lines)
+        at = tasks[-1].line_index + 1 if tasks else len(lines)
         lines.insert(at, f"- [ ] {text}")
         write(lines, f"Add: {text}")
         return 0
@@ -219,7 +253,8 @@ def main(argv: list[str]) -> int:
         n = int(argv[2])
         if not 0 <= n < len(tasks):
             return 1
-        i, done, text = tasks[n]
+        rec = tasks[n]
+        i, done, text = rec.line_index, rec.done, rec.text
         if cmd == "toggle":
             # Flip only the box, keeping the indent and bullet (nesting).
             lines[i] = re.sub(r"\[( |x|X)\]", "[ ]" if done else "[x]", lines[i], count=1)

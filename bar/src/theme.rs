@@ -7,6 +7,7 @@
 //! that mode, and anything else stays dark, the Qt bar's own palette (Breeze Dark, `Theme.qml`).
 
 use crate::config;
+use crate::env_keys::{EnvKey, xdg_dir};
 use kernal_api::gfx::{Color, Theme, ThemeMode};
 use std::path::PathBuf;
 
@@ -59,11 +60,7 @@ pub fn mode_from_kdeglobals(text: &str) -> Option<ThemeMode> {
 
 /// `$XDG_CONFIG_HOME/kdeglobals`, else `~/.config/kdeglobals`.
 fn kdeglobals() -> Option<PathBuf> {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .map(|dir| dir.join("kdeglobals"))
+    xdg_dir(EnvKey::XdgConfigHome, ".config").map(|dir| dir.join("kdeglobals"))
 }
 
 /// The desktop's mode for `mode = "system"`.

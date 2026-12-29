@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import parse_qs, unquote, urlparse
 
+from talos_bar import _env
 from talos_bar.protocol import ProtocolError, RemoteState, parse_state_json
 
 DEFAULT_REMOTE_URL = "https://www.zachvorhies.com/api/bar/v1"
@@ -69,8 +70,8 @@ class ConnectResult:
 def config_dir(override: Path | None = None) -> Path:
     if override is not None:
         return override
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "talos-bar"
+    base = _env.get_path(_env.EnvKey.XDG_CONFIG_HOME, Path.home() / ".config")
+    return base / "talos-bar"
 
 
 def config_file(override: Path | None = None) -> Path:
@@ -295,13 +296,13 @@ def read_remote_config(*, config_dir_override: Path | None = None) -> RemoteConf
     cfg_path = config_file(config_dir_override)
     toml_url, toml_key_file = _read_toml_remote_section(cfg_path)
 
-    env_url = os.environ.get("TALOS_BAR_REMOTE_URL", "").strip()
-    legacy_url = os.environ.get("TALOS_BAR_BOOKINGS_URL", "").strip()
+    env_url = _env.get(_env.EnvKey.TALOS_BAR_REMOTE_URL).strip()
+    legacy_url = _env.get(_env.EnvKey.TALOS_BAR_BOOKINGS_URL).strip()
     url = env_url or toml_url
     if not url and legacy_url:
         url = legacy_url.rstrip("/") + "/api/bar/v1"
 
-    env_key = os.environ.get("TALOS_BAR_REMOTE_KEY", "").strip()
+    env_key = _env.get(_env.EnvKey.TALOS_BAR_REMOTE_KEY).strip()
     if env_key:
         return RemoteConfigStatus(url=url or DEFAULT_REMOTE_URL, api_key=env_key, key_source="env")
 
@@ -322,7 +323,7 @@ def read_remote_config(*, config_dir_override: Path | None = None) -> RemoteConf
                 key_source=source_name,
             )
 
-    legacy_env_key = os.environ.get("TALOS_BAR_BOOKINGS_KEY", "").strip()
+    legacy_env_key = _env.get(_env.EnvKey.TALOS_BAR_BOOKINGS_KEY).strip()
     if legacy_env_key:
         return RemoteConfigStatus(
             url=url or DEFAULT_REMOTE_URL,

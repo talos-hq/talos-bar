@@ -8,7 +8,6 @@ a named pipe on Windows.
 from __future__ import annotations
 
 import json
-import os
 import sys
 import tempfile
 from pathlib import Path
@@ -17,14 +16,16 @@ from typing import cast
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtNetwork import QLocalSocket
 
+from talos_bar import _env
+
 
 def endpoint() -> str:
     """Where talos-searchd listens by default (its `--print-endpoint`)."""
-    if override := os.environ.get("TALOS_SEARCHD_ENDPOINT"):
+    if override := _env.get(_env.EnvKey.TALOS_SEARCHD_ENDPOINT):
         return override
     if sys.platform == "win32":
         return "talos-searchd"
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+    runtime = _env.get_non_empty(_env.EnvKey.XDG_RUNTIME_DIR, tempfile.gettempdir())
     return str(Path(runtime) / "talos-searchd.sock")
 
 

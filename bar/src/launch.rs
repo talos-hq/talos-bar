@@ -14,6 +14,7 @@
 //! Every one closes the popup afterwards. Building the argv is pure and tested; running it goes
 //! through [`Spawn`], which tests replace so no browser or KOrganizer is ever started by them.
 
+use crate::env_keys::EnvKey;
 use crate::panel::Meeting;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -69,7 +70,7 @@ pub fn zoom_app_from(xdg_mime_on_path: bool, query: impl FnOnce() -> String) -> 
 /// `shutil.which`: an executable file named `program` in a `PATH` directory.
 pub fn on_path(program: &str) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    let Some(path) = std::env::var_os("PATH") else {
+    let Some(path) = EnvKey::Path.var_os() else {
         return false;
     };
     std::env::split_paths(&path).any(|dir| {
@@ -211,7 +212,7 @@ pub mod tests {
         Meeting {
             url: "https://us02web.zoom.us/j/123456789?pwd=abc".into(),
             join_url: "zoommtg://zoom.us/join?action=join&confno=123456789&pwd=abc".into(),
-            link_kind: "Zoom".into(),
+            link_kind: crate::protocol::LinkKind::Zoom,
             ..Meeting::default()
         }
     }

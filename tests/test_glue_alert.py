@@ -11,7 +11,7 @@ import pytest
 from PySide6.QtGui import QGuiApplication
 
 from talos_bar import glue
-from talos_bar.app import Bar
+from talos_bar.app import Bar, ItemContent
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ def due_popup(ctx): return {"title": "Due", "rows": []}
     b._pool.waitForDone()  # pyright: ignore[reportPrivateUsage]
 
 
-def view(b: Bar, item_id: str) -> dict[str, object]:
+def view(b: Bar, item_id: str) -> ItemContent:
     return b._view[item_id]  # pyright: ignore[reportPrivateUsage]
 
 

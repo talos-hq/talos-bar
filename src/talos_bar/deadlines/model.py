@@ -8,12 +8,24 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
-from typing import Literal, TypedDict
+from enum import Enum
+from typing import TypedDict
 
 from talos_bar.deadlines import ics
 
-Stage = Literal["later", "week", "soon", "urgent", "due", "overdue"]
-STAGES: tuple[Stage, ...] = ("later", "week", "soon", "urgent", "due", "overdue")
+
+class Stage(Enum):
+    """Urgency tier of an open obligation relative to now."""
+
+    LATER = "later"
+    WEEK = "week"
+    SOON = "soon"
+    URGENT = "urgent"
+    DUE = "due"
+    OVERDUE = "overdue"
+
+
+STAGES: tuple[Stage, ...] = tuple(Stage)
 # Thresholds before an obligation's start (its DTSTART, else its DUE).
 WEEK = timedelta(days=7)
 SOON = timedelta(hours=72)
@@ -162,18 +174,18 @@ class Obligation:
 def stage(ob: Obligation, now: datetime) -> Stage:
     due = ob.due
     if now >= due:
-        return "overdue"
+        return Stage.OVERDUE
     start = ob.start
     if (start is not None and now >= start) or (start is None and now >= due - DUE_LEAD):
-        return "due"
+        return Stage.DUE
     left = ob.action_at - now
     if left <= URGENT:
-        return "urgent"
+        return Stage.URGENT
     if left <= SOON:
-        return "soon"
+        return Stage.SOON
     if left <= WEEK:
-        return "week"
-    return "later"
+        return Stage.WEEK
+    return Stage.LATER
 
 
 def human_delta(delta: timedelta) -> str:
@@ -195,7 +207,7 @@ class Item(TypedDict):
     uid: str
     title: str
     criteria: str
-    stage: Stage
+    stage: str
     due: float
     start: float
     due_label: str
@@ -221,7 +233,7 @@ class Listing(TypedDict):
     now: float
     items: list[Item]
     counts: dict[str, int]
-    worst: Stage | Literal[""]
+    worst: str
     stats: Stats
     recent: list[Item]
 
@@ -237,9 +249,9 @@ def _successors(obs: list[Obligation]) -> dict[str, Obligation]:
 
 def item(ob: Obligation, now: datetime, tz: tzinfo, successor: Obligation | None = None) -> Item:
     st = stage(ob, now)
-    if st == "overdue":
+    if st is Stage.OVERDUE:
         countdown = f"late {human_delta(now - ob.due)}"
-    elif st == "due":
+    elif st is Stage.DUE:
         countdown = f"due in {human_delta(ob.due - now)}"
     else:
         countdown = f"in {human_delta(ob.action_at - now)}"
@@ -248,7 +260,7 @@ def item(ob: Obligation, now: datetime, tz: tzinfo, successor: Obligation | None
         "uid": ob.uid,
         "title": ob.title,
         "criteria": ob.criteria,
-        "stage": st,
+        "stage": st.value,
         "due": ob.due.timestamp(),
         "start": ob.action_at.timestamp(),
         "due_label": local_label(ob.action_at, tz),
@@ -306,13 +318,13 @@ def listing(obs: list[Obligation], now: datetime, tz: tzinfo) -> Listing:
     succ = _successors(obs)
     open_obs = sorted((ob for ob in obs if ob.is_open), key=lambda ob: ob.action_at)
     items = [item(ob, now, tz, succ.get(ob.uid)) for ob in open_obs]
-    counts = {s: 0 for s in STAGES}
+    counts = {s.value: 0 for s in STAGES}
     for it in items:
         counts[it["stage"]] += 1
-    worst: Stage | Literal[""] = ""
+    worst = ""
     for s in STAGES:
-        if counts[s] and s != "later":
-            worst = s
+        if counts[s.value] and s is not Stage.LATER:
+            worst = s.value
     finished = sorted(
         (ob for ob in obs if ob.status == "COMPLETED" and ob.completed is not None),
         key=lambda ob: ob.completed or now,

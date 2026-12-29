@@ -8,6 +8,7 @@
 //! window and the process waits for the next show. `--oneshot` opens one popover and exits.
 //! `--screenshot PATH` renders the popover without a window to a PNG and exits.
 
+mod env_keys;
 mod shot;
 mod source;
 mod view;

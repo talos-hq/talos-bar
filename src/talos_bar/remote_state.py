@@ -23,6 +23,7 @@ from typing import TypedDict, cast
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
+from talos_bar import _env
 from talos_bar.protocol import (
     Actor,
     AgendaItem,
@@ -78,8 +79,8 @@ class ProjectedAgenda(TypedDict):
 
 
 def default_cache_path() -> Path:
-    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
-    return Path(base) / "talos-bar" / "remote_state.v1.json"
+    base = _env.get_path(_env.EnvKey.XDG_CACHE_HOME, Path.home() / ".cache")
+    return base / "talos-bar" / "remote_state.v1.json"
 
 
 def _write_cache_600(path: Path, raw_json: str) -> None:

@@ -39,6 +39,8 @@ from http.client import HTTPResponse
 from pathlib import Path
 from typing import cast
 
+from talos_bar import _env
+
 DEFAULT_URL = "https://www.zachvorhies.com"
 STREAM_PATH = "/api/bar/stream"
 BOOKINGS_PATH = "/api/bar/bookings"
@@ -54,14 +56,14 @@ Listener = Callable[[Snapshot], None]
 
 
 def key_file() -> Path:
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "talos-bar" / "bookings_key"
+    base = _env.get_path(_env.EnvKey.XDG_CONFIG_HOME, Path.home() / ".config")
+    return base / "talos-bar" / "bookings_key"
 
 
 def hermes_file() -> Path:
     """The Hermes keystore's env file for the bar (shared with the owner's agents)."""
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "hermes" / "talos-bar.env"
+    base = _env.get_path(_env.EnvKey.XDG_CONFIG_HOME, Path.home() / ".config")
+    return base / "hermes" / "talos-bar.env"
 
 
 def _private_text(path: Path) -> str | None:
@@ -87,8 +89,8 @@ def _env_file(text: str) -> dict[str, str]:
 
 
 def cache_file() -> Path:
-    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
-    return Path(base) / "talos-bar" / "bookings.json"
+    base = _env.get_path(_env.EnvKey.XDG_CACHE_HOME, Path.home() / ".cache")
+    return base / "talos-bar" / "bookings.json"
 
 
 @dataclass(frozen=True)
@@ -105,9 +107,9 @@ def load_config(
 
     A key file readable by group or others is ignored, like ssh does.
     """
-    env = dict(os.environ) if env is None else env
-    key = env.get("TALOS_BAR_BOOKINGS_KEY", "").strip()
-    url = env.get("TALOS_BAR_BOOKINGS_URL", "")
+    env = _env.snapshot() if env is None else env
+    key = _env.get(_env.EnvKey.TALOS_BAR_BOOKINGS_KEY, env=env).strip()
+    url = _env.get(_env.EnvKey.TALOS_BAR_BOOKINGS_URL, env=env)
     if not key:
         key = (_private_text(path or key_file()) or "").strip()
     if not key:

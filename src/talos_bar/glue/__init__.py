@@ -218,9 +218,12 @@ def load_file(path: Path) -> list[Item]:
     spec = importlib.util.spec_from_file_location(f"talos_glue_{path.stem}", path)
     if spec is None or spec.loader is None:
         return []
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     try:
-        spec.loader.exec_module(importlib.util.module_from_spec(spec))
+        spec.loader.exec_module(module)
     except Exception:
+        sys.modules.pop(spec.name, None)
         traceback.print_exc()
         return []
     items = [i for i in _registry.values() if i.platforms is None or os_key() in i.platforms]

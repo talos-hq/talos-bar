@@ -19,6 +19,7 @@ from collections.abc import Generator
 from datetime import datetime, time, timedelta, timezone, tzinfo
 from pathlib import Path
 
+from talos_bar import _env
 from talos_bar.deadlines import ics, model
 from talos_bar.deadlines.model import Obligation, RuleError
 
@@ -28,7 +29,7 @@ EVENING = time(18, 15)  # "tonight" and "tomorrow" snoozes land here
 
 
 def default_root() -> Path:
-    return Path(os.environ.get("DEADLINES_REPO") or Path.home() / "dev" / "obligations")
+    return _env.get_path(_env.EnvKey.DEADLINES_REPO, Path.home() / "dev" / "obligations")
 
 
 def local_tz() -> tzinfo:
