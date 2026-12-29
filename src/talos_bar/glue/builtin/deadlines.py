@@ -11,20 +11,96 @@ See docs/DEADLINES.md and talos-bar#64.
 """
 
 import json
-import os
 import time
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
 
+from talos_bar import _env
 from talos_bar.deadlines import model, nag
+from talos_bar.deadlines.model import Stage
 from talos_bar.deadlines.store import Store
 from talos_bar.glue import Context, Output, action, every, item, popup
 
-REPO = Path(os.environ.get("DEADLINES_REPO") or Path.home() / "dev" / "obligations")
+REPO = _env.get_path(_env.EnvKey.DEADLINES_REPO, Path.home() / "dev" / "obligations")
 ENABLED = (REPO / ".git").exists()
 
-ALERT = {"week": "", "soon": "soon", "urgent": "urgent", "due": "due", "overdue": "overdue"}
+ALERT: dict[Stage, str] = {
+    Stage.WEEK: "",
+    Stage.SOON: "soon",
+    Stage.URGENT: "urgent",
+    Stage.DUE: "due",
+    Stage.OVERDUE: "overdue",
+}
+STAGE_MARKS: dict[Stage, str] = {
+    Stage.OVERDUE: "🟥",
+    Stage.DUE: "🟥",
+    Stage.URGENT: "🟧",
+    Stage.SOON: "🟧",
+    Stage.WEEK: "🟨",
+    Stage.LATER: "▫️",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class DoneRequest:
+    uid: str
+    note: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class SnoozeRequest:
+    uid: str
+    choice: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class RescheduleRequest:
+    uid: str
+    to: str = ""
+    reason: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class CancelRequest:
+    uid: str
+    reason: str = ""
+
+
+def _parse_stage(raw: str) -> Stage | None:
+    try:
+        return Stage(raw)
+    except ValueError:
+        return None
+
+
+def _parse_fields(raw: str) -> Mapping[str, str]:
+    obj = cast("object", json.loads(raw))
+    if not isinstance(obj, Mapping):
+        raise ValueError("payload must be a JSON object")
+    return {str(k): str(v) for k, v in cast("Mapping[object, object]", obj).items()}
+
+
+def parse_done(raw: str) -> DoneRequest:
+    fields = _parse_fields(raw)
+    return DoneRequest(uid=fields["uid"], note=fields.get("note", ""))
+
+
+def parse_snooze(raw: str) -> SnoozeRequest:
+    fields = _parse_fields(raw)
+    return SnoozeRequest(uid=fields["uid"], choice=fields.get("choice", ""))
+
+
+def parse_reschedule(raw: str) -> RescheduleRequest:
+    fields = _parse_fields(raw)
+    return RescheduleRequest(uid=fields["uid"], to=fields.get("to", ""), reason=fields.get("reason", ""))
+
+
+def parse_cancel(raw: str) -> CancelRequest:
+    fields = _parse_fields(raw)
+    return CancelRequest(uid=fields["uid"], reason=fields.get("reason", ""))
 
 
 def _store() -> Store:
@@ -38,38 +114,44 @@ def _listing(ctx: Context) -> model.Listing:
     return data
 
 
+def _parse_agenda_live(raw: object) -> bool:  # pyrighter: edge
+    if not isinstance(raw, Mapping):
+        return False
+    return bool(cast("Mapping[str, object]", raw).get("live"))
+
+
 def _live(ctx: Context) -> bool:
-    agenda = ctx.cache.get("agenda")
-    return isinstance(agenda, dict) and bool(cast("dict[str, object]", agenda).get("live"))
+    return _parse_agenda_live(ctx.cache.get("agenda"))
+
+
+def _stage_count(counts: Mapping[str, int], st: Stage) -> int:  # pyrighter: edge
+    return counts[st.value]
 
 
 def _text(data: model.Listing) -> str:
     counts = data["counts"]
-    late = counts["overdue"]
+    late = _stage_count(counts, Stage.OVERDUE)
     if late:
         return f"{late} late"
-    if counts["due"]:
-        return f"{counts['due']} now"
-    soon = counts["week"] + counts["soon"] + counts["urgent"]
+    if _stage_count(counts, Stage.DUE):
+        return f"{_stage_count(counts, Stage.DUE)} now"
+    soon = (
+        _stage_count(counts, Stage.WEEK)
+        + _stage_count(counts, Stage.SOON)
+        + _stage_count(counts, Stage.URGENT)
+    )
     return str(soon)
 
 
 def _tooltip(data: model.Listing) -> str:
     st = data["stats"]
     rows = [f"🔥 {st['streak']} on time · this week {st['score']} pts"]
-    marks = {"overdue": "🟥", "due": "🟥", "urgent": "🟧", "soon": "🟧", "week": "🟨", "later": "▫️"}
     for it in data["items"][:8]:
-        rows.append(f"{marks[it['stage']]} {it['title']} · {it['countdown']}")
+        st_enum = _parse_stage(it["stage"]) or Stage.LATER
+        rows.append(f"{STAGE_MARKS[st_enum]} {it['title']} · {it['countdown']}")
     if not data["items"]:
         rows.append("Nothing owed")
     return "\n".join(rows)
-
-
-def _payload(raw: str) -> dict[str, str]:
-    obj = cast("object", json.loads(raw))
-    if not isinstance(obj, dict):
-        raise ValueError("payload must be a JSON object")
-    return {str(k): str(v) for k, v in cast("dict[object, object]", obj).items()}
 
 
 if ENABLED:
@@ -90,15 +172,15 @@ if ENABLED:
             last if isinstance(last, float) else None,
             live=_live(ctx),
         )
-        worst = data["worst"]
+        worst = _parse_stage(data["worst"])
         out: Output = {
             "text": _text(data),
-            "icon": "appointment-missed" if worst in ("due", "overdue") else "view-calendar-tasks",
+            "icon": ("appointment-missed" if worst in (Stage.DUE, Stage.OVERDUE) else "view-calendar-tasks"),
             "tooltip": _tooltip(data),
-            "alert": ALERT.get(worst, ""),
+            "alert": ALERT.get(worst, "") if worst is not None else "",
             "open_popup": token,
         }
-        if worst == "week":
+        if worst is Stage.WEEK:
             out["dot"] = "#f6c400"
         return out
 
@@ -111,27 +193,27 @@ if ENABLED:
 
     @action("deadlines", "done")
     def done(ctx: Context, payload: str) -> None:
-        req = _payload(payload)
-        _store().done(req["uid"], req.get("note", ""), datetime.now(timezone.utc))
+        req = parse_done(payload)
+        _store().done(req.uid, req.note, datetime.now(timezone.utc))
 
     @action("deadlines", "snooze")
     def snooze(ctx: Context, payload: str) -> None:
-        req = _payload(payload)
-        _store().snooze(req["uid"], req.get("choice", ""), datetime.now(timezone.utc))
+        req = parse_snooze(payload)
+        _store().snooze(req.uid, req.choice, datetime.now(timezone.utc))
 
     @action("deadlines", "reschedule")
     def reschedule(ctx: Context, payload: str) -> None:
-        req = _payload(payload)
+        req = parse_reschedule(payload)
         store = _store()
-        current = store.get(req["uid"]).due.astimezone(store.tz)
-        if not req.get("to"):
+        current = store.get(req.uid).due.astimezone(store.tz)
+        if not req.to:
             raise model.RuleError("pick a new date")
-        to = model.parse_when(req["to"], store.tz, current.time())
+        to = model.parse_when(req.to, store.tz, current.time())
         ctx.cache["deadlines_warnings"] = store.reschedule(
-            req["uid"], to, req.get("reason", ""), datetime.now(timezone.utc)
+            req.uid, to, req.reason, datetime.now(timezone.utc)
         )
 
     @action("deadlines", "cancel")
     def cancel(ctx: Context, payload: str) -> None:
-        req = _payload(payload)
-        _store().cancel(req["uid"], req.get("reason", ""), datetime.now(timezone.utc))
+        req = parse_cancel(payload)
+        _store().cancel(req.uid, req.reason, datetime.now(timezone.utc))

@@ -10,6 +10,7 @@
 //! A fetch runs on a worker thread and lands in a [`Feed`] the UI polls; the UI never blocks on
 //! a script.
 
+use crate::env_keys::{EnvKey, xdg_dir};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -33,12 +34,9 @@ const DEFAULT_PYTHON: [&str; 8] = [
 
 /// Where the scripts live: `TALOS_BAR_SCRIPTS`, else this checkout's `src/talos_bar/scripts`.
 pub fn scripts_dir() -> PathBuf {
-    std::env::var_os("TALOS_BAR_SCRIPTS")
-        .filter(|v| !v.is_empty())
-        .map_or_else(
-            || Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/talos_bar/scripts"),
-            PathBuf::from,
-        )
+    EnvKey::TalosBarScripts
+        .non_empty_path()
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/talos_bar/scripts"))
 }
 
 /// The interpreter argv the script path is appended to.
@@ -77,8 +75,8 @@ pub fn command(
 
 /// `tasks_cli.py <args>`.
 pub fn tasks_command_with(args: &[&str]) -> Vec<String> {
-    let py = python(std::env::var("TALOS_BAR_PYTHON").ok().as_deref());
-    let cmd = std::env::var("TALOS_BAR_TASKS_CMD").ok();
+    let py = python(EnvKey::TalosBarPython.var().as_deref());
+    let cmd = EnvKey::TalosBarTasksCmd.var();
     command(
         cmd.as_deref(),
         &py,
@@ -143,8 +141,8 @@ impl Job {
 
 /// `calendar_agenda.py` (no arguments).
 pub fn agenda_command() -> Vec<String> {
-    let py = python(std::env::var("TALOS_BAR_PYTHON").ok().as_deref());
-    let cmd = std::env::var("TALOS_BAR_AGENDA_CMD").ok();
+    let py = python(EnvKey::TalosBarPython.var().as_deref());
+    let cmd = EnvKey::TalosBarAgendaCmd.var();
     command(
         cmd.as_deref(),
         &py,
@@ -156,10 +154,7 @@ pub fn agenda_command() -> Vec<String> {
 /// When the booking payments cache (`talos_bar.booking_payments`) last changed, if it exists:
 /// the agenda reruns as soon as this moves, not at its next tick.
 pub fn bookings_cache_mtime() -> Option<std::time::SystemTime> {
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".cache")))?;
+    let base = xdg_dir(EnvKey::XdgCacheHome, ".cache")?;
     std::fs::metadata(base.join("talos-bar/bookings.json"))
         .and_then(|m| m.modified())
         .ok()

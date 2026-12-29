@@ -23,14 +23,43 @@ import subprocess
 import sys
 import time
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypedDict, cast
 
 from ci import boundaries
 
 ROOT = Path(__file__).resolve().parents[1]
 # Any depth under tests/, including tests/e2e and tests/scripts.
 TEST_FILE = re.compile(r"tests/(?:[^/]+/)*test_[^/]*\.py")
+
+
+class ModuleSpec(TypedDict):
+    deps: list[str]
+    paths: list[str]
+
+
+class LaneSpec(TypedDict, total=False):
+    modules: list[str]
+    tests: list[str]
+    run: list[str]
+    always: bool
+    network: bool
+    exclude: list[str]
+
+
+class GateSpec(TypedDict):
+    status_context: str
+    base: str
+    package: str
+    source_root: str
+
+
+class _RawContract(TypedDict):
+    modules: dict[str, ModuleSpec]
+    lanes: dict[str, LaneSpec]
+    gate: GateSpec
 
 
 def git(*args: str, check: bool = True) -> str:
@@ -51,13 +80,13 @@ def glob_match(path: str, pattern: str) -> bool:
 
 @dataclass
 class Contract:
-    modules: dict[str, dict]
-    lanes: dict[str, dict]
-    gate: dict
+    modules: dict[str, ModuleSpec]
+    lanes: dict[str, LaneSpec]
+    gate: GateSpec
 
     @classmethod
-    def parse(cls, text: str) -> Contract:
-        data = tomllib.loads(text)
+    def parse(cls, text: str) -> Contract:  # pyrighter: edge
+        data = cast(_RawContract, tomllib.loads(text))
         gate = data["gate"]
         if not gate.get("package"):
             raise SystemExit("ci.toml: [gate] needs package, the importable Python package name")
@@ -115,7 +144,7 @@ class Contract:
 
 def tree_at(rev: str) -> dict[str, str]:
     """Tracked path -> object id at rev (a gitlink's id is its pinned commit)."""
-    tree = {}
+    tree: dict[str, str] = {}
     for entry in filter(None, git("ls-tree", "-r", "-z", rev).split("\0")):
         meta, path = entry.split("\t", 1)
         tree[path] = meta.split()[2]
@@ -180,7 +209,7 @@ def plan(
     if base and git("cat-file", "-t", f"{base}:ci.toml", check=False):
         base_contract = load_contract(base)
         base_tree = tree_at(base)
-    result = {}
+    result: dict[str, tuple[str, str]] = {}
     for lane, spec in contract.lanes.items():
         digest = contract.digest(lane, tree)
         if spec.get("network"):
@@ -297,15 +326,17 @@ def summarize(states: dict[str, tuple[str, str]], ran: set[str] | None = None) -
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
-    for lane, (state, digest) in plan(
-        load_contract(args.sha), args.sha, args.full, args.remote
-    ).items():
+    sha = cast(str, args.sha)
+    full = cast(bool, args.full)
+    remote = cast(str | None, args.remote)
+    for lane, (state, digest) in plan(load_contract(sha), sha, full, remote).items():
         print(f"{state:10} {lane:18} {digest}")
     return 0
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    problems = check(load_contract(args.sha), args.sha)
+    sha = cast(str, args.sha)
+    problems = check(load_contract(sha), sha)
     for problem in problems:
         print(problem, file=sys.stderr)
     print(f"contract: {len(problems)} problem(s)")
@@ -325,11 +356,14 @@ def cmd_run(args: argparse.Namespace) -> int:
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
+    full = cast(bool, args.full)
+    remote = cast(str | None, args.remote)
+    lanes_arg = cast(list[str], args.lanes)
     # One gate per clone: lanes share Docker images and ports.
     with open(state_dir() / "lock", "w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        states = plan(contract, sha, args.full, args.remote)
-        only = set(args.lanes)
+        states = plan(contract, sha, full, remote)
+        only = set(lanes_arg)
         failed: list[str] = []
         ran: set[str] = set()
         for lane, (state, digest) in states.items():
@@ -357,9 +391,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(f"gate: failed: {', '.join(failed)}", file=sys.stderr)
         return 1
     missing = [
-        lane
-        for lane, (state, _) in plan(contract, sha, remote=args.remote).items()
-        if state == "run"
+        lane for lane, (state, _) in plan(contract, sha, remote=remote).items() if state == "run"
     ]
     if missing:
         print(f"gate: not run: {', '.join(missing)}")
@@ -369,23 +401,23 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
-    contract = load_contract(args.sha)
-    problems = check(contract, args.sha)
+    sha = cast(str, args.sha)
+    remote = cast(str | None, args.remote)
+    contract = load_contract(sha)
+    problems = check(contract, sha)
     missing = [
-        lane
-        for lane, (state, _) in plan(contract, args.sha, remote=args.remote).items()
-        if state == "run"
+        lane for lane, (state, _) in plan(contract, sha, remote=remote).items() if state == "run"
     ]
     for problem in problems:
         print(problem, file=sys.stderr)
     if not problems and not missing:
-        failed = run_live(contract, args.sha)
+        failed = run_live(contract, sha)
         if failed:
             print(f"gate: live checks failed: {', '.join(failed)}", file=sys.stderr)
             return 1
     if missing:
         print(
-            f"gate: {args.sha[:12]} has unproven lanes: {', '.join(missing)}\nRun: ./ci.py run",
+            f"gate: {sha[:12]} has unproven lanes: {', '.join(missing)}\nRun: ./ci.py run",
             file=sys.stderr,
         )
     return 1 if missing or problems else 0
@@ -395,17 +427,20 @@ def cmd_attest(args: argparse.Namespace) -> int:
     code = cmd_verify(args)
     if code:
         return code
-    contract = load_contract(args.sha)
-    summary = "local gate: " + summarize(plan(contract, args.sha, remote=args.remote))
+    sha = cast(str, args.sha)
+    remote = cast(str | None, args.remote)
+    retries = cast(int, args.retries)
+    contract = load_contract(sha)
+    summary = "local gate: " + summarize(plan(contract, sha, remote=remote))
     # The push that triggered this may still be in flight.
-    for attempt in range(max(1, args.retries)):
-        if post_status(contract, args.sha, summary, args.remote):
-            print(f"gate: attested {args.sha[:12]} ({summary})")
+    for attempt in range(max(1, retries)):
+        if post_status(contract, sha, summary, remote):
+            print(f"gate: attested {sha[:12]} ({summary})")
             return 0
-        if attempt + 1 < args.retries:
+        if attempt + 1 < retries:
             time.sleep(5)
     print(
-        f"gate: could not post the status for {args.sha[:12]}; is it pushed?",
+        f"gate: could not post the status for {sha[:12]}; is it pushed?",
         file=sys.stderr,
     )
     return 1
@@ -442,6 +477,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("install-hooks").set_defaults(func=cmd_install)
     args = parser.parse_args(argv)
     install_hooks()
-    if getattr(args, "sha", None):
-        args.sha = git("rev-parse", args.sha)
-    return args.func(args)
+    raw_sha = cast(str | None, getattr(args, "sha", None))
+    if raw_sha:
+        args.sha = git("rev-parse", raw_sha)
+    handler = cast(Callable[[argparse.Namespace], int], args.func)
+    return handler(args)

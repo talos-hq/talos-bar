@@ -3,6 +3,7 @@
 //! Parsing (the scripts' JSON) and formatting (to [`Line`]s) are pure and tested here with no
 //! script, compositor or GPU; [`draw`] only maps lines onto `Frame` widgets.
 
+use crate::protocol::{BadgeTone, LinkKind, SourceStatus, VisitStatus};
 use kernal_api::gfx::{Event, Frame, Key};
 use serde::Deserialize;
 
@@ -145,11 +146,11 @@ pub fn agenda_cell(agenda: Option<&Result<Agenda, String>>) -> Option<String> {
     let pill = next
         .payment_badge()
         .map_or_else(String::new, |label| format!(" [{label}]"));
-    let visit = match next.visit_status.as_str() {
-        "New" | "Returning" => format!(" [{}]", next.visit_status),
-        _ => String::new(),
+    let visit = match next.visit_status {
+        VisitStatus::New | VisitStatus::Returning => format!(" [{}]", next.visit_status.as_str()),
+        VisitStatus::None => String::new(),
     };
-    if agenda.live || next.status == "current" {
+    if agenda.live || next.status == MeetingStatus::Current {
         if agenda.next_hour_label.is_empty() {
             return Some(format!("Now{visit} · {}{pill}", next.title));
         }
@@ -415,6 +416,32 @@ pub fn base64(bytes: &[u8]) -> String {
 
 // ── calendar_agenda.py ───────────────────────────────────────────────────────────────────────
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum MeetingStatus {
+    #[serde(rename = "past")]
+    Past,
+    #[serde(rename = "current")]
+    Current,
+    #[serde(rename = "upcoming")]
+    Upcoming,
+    #[serde(rename = "all-day")]
+    AllDay,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PaymentState {
+    Paid,
+    Unpaid,
+    Other,
+    #[default]
+    #[serde(other)]
+    None,
+}
+
 /// `calendar_agenda.Row`, the fields the panel shows.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -424,11 +451,11 @@ pub struct Meeting {
     pub start: f64,
     pub end: f64,
     pub all_day: bool,
-    pub status: String,
+    pub status: MeetingStatus,
     pub meeting: bool,
     pub location: String,
     pub url: String,
-    pub link_kind: String,
+    pub link_kind: LinkKind,
     pub join_url: String,
     pub details: String,
     pub emails: Vec<String>,
@@ -436,20 +463,22 @@ pub struct Meeting {
     pub tomorrow: bool,
     /// The matching booking's payment ("$Paid", "unpaid", "waived", ...; "" for none).
     pub payment_label: String,
-    /// "paid" | "unpaid" | "other", or "" with no booking.
-    pub payment_state: String,
-    pub visit_status: String,
+    /// Paid, unpaid, other, or none with no booking.
+    pub payment_state: PaymentState,
+    pub visit_status: VisitStatus,
 }
 
 impl Meeting {
     fn zoom(&self) -> bool {
-        self.link_kind == "Zoom"
+        self.link_kind == LinkKind::Zoom
     }
 
     /// The payment pill's text, shown only for a paid or unpaid booking (Agenda.qml's PayPill).
     pub fn payment_badge(&self) -> Option<&str> {
-        match self.payment_state.as_str() {
-            "paid" | "unpaid" if !self.payment_label.is_empty() => Some(&self.payment_label),
+        match self.payment_state {
+            PaymentState::Paid | PaymentState::Unpaid if !self.payment_label.is_empty() => {
+                Some(&self.payment_label)
+            }
             _ => None,
         }
     }
@@ -512,26 +541,27 @@ pub fn agenda_from_v1(
         let end_dt = chrono::DateTime::parse_from_rfc3339(&item.end_utc)
             .map_or(start_dt, |d| d.with_timezone(&chrono::Utc));
         let (status, time) = if item.all_day {
-            ("all-day".to_owned(), "All day".to_owned())
+            (MeetingStatus::AllDay, "All day".to_owned())
         } else {
             let st = if end_dt <= now {
-                "past"
+                MeetingStatus::Past
             } else if start_dt <= now && now < end_dt {
-                "current"
+                MeetingStatus::Current
             } else {
-                "upcoming"
+                MeetingStatus::Upcoming
             };
             let t = format!(
                 "{} - {}",
                 hm(start_dt.with_timezone(&tz)),
                 hm(end_dt.with_timezone(&tz))
             );
-            (st.to_owned(), t)
+            (st, t)
         };
+        let visit_text = item.visit_status.as_str();
         let pay_badges: Vec<&crate::protocol::Badge> = item
             .badges
             .iter()
-            .filter(|b| b.text != item.visit_status)
+            .filter(|b| visit_text.is_empty() || b.text != visit_text)
             .collect();
         let payment_label = pay_badges
             .iter()
@@ -540,15 +570,18 @@ pub fn agenda_from_v1(
             .join(" · ");
         let payment_state = if pay_badges
             .iter()
-            .any(|b| matches!(b.normalized_tone(), "unpaid" | "error"))
+            .any(|b| matches!(b.normalized_tone(), BadgeTone::Unpaid | BadgeTone::Error))
         {
-            "unpaid"
-        } else if pay_badges.iter().any(|b| b.normalized_tone() == "paid") {
-            "paid"
+            PaymentState::Unpaid
+        } else if pay_badges
+            .iter()
+            .any(|b| b.normalized_tone() == BadgeTone::Paid)
+        {
+            PaymentState::Paid
         } else if !pay_badges.is_empty() {
-            "other"
+            PaymentState::Other
         } else {
-            ""
+            PaymentState::None
         };
         #[allow(clippy::cast_precision_loss, reason = "epoch seconds")]
         let (start, end) = (start_dt.timestamp() as f64, end_dt.timestamp() as f64);
@@ -566,15 +599,15 @@ pub fn agenda_from_v1(
             } else {
                 item.url.clone()
             },
-            link_kind: item.link_kind.clone(),
+            link_kind: item.link_kind,
             join_url: item.join_url.clone(),
             details: item.details.clone(),
             emails: item.contacts.emails.clone(),
             phones: item.contacts.phones.clone(),
             tomorrow: is_tomorrow,
             payment_label,
-            payment_state: payment_state.to_owned(),
-            visit_status: item.visit_status.clone(),
+            payment_state,
+            visit_status: item.visit_status,
         }
     };
     let mut events = Vec::new();
@@ -584,7 +617,7 @@ pub fn agenda_from_v1(
             continue;
         }
         let row = project(item, false);
-        if row.status == "past" {
+        if row.status == MeetingStatus::Past {
             done.push(row);
         } else {
             events.push(row);
@@ -599,11 +632,11 @@ pub fn agenda_from_v1(
         .collect();
     let current = events
         .iter()
-        .find(|r| r.meeting && !r.all_day && r.status == "current")
+        .find(|r| r.meeting && !r.all_day && r.status == MeetingStatus::Current)
         .cloned();
     let upcoming: Vec<&Meeting> = events
         .iter()
-        .filter(|r| r.meeting && !r.all_day && r.status == "upcoming")
+        .filter(|r| r.meeting && !r.all_day && r.status == MeetingStatus::Upcoming)
         .collect();
     let live = current.is_some();
     let next = current
@@ -650,7 +683,7 @@ pub fn agenda_from_v1(
         free_label = "Nothing scheduled for the rest of the day".to_owned();
     }
     let next_label = next.as_ref().map_or_else(String::new, |n| n.title.clone());
-    let error = if state.agenda.source_status == "offline" {
+    let error = if state.agenda.source_status == SourceStatus::Offline {
         state.agenda.source_detail.clone()
     } else {
         String::new()
@@ -687,7 +720,7 @@ pub const JOIN_LEAD_SECONDS: f64 = 5.0 * 60.0;
 /// A meeting row as Agenda.qml's delegate words it: "NOW · " for the one in progress. A click
 /// pins it (`pinnedRow`), so the selected row is highlighted too.
 fn meeting_row(row: &Meeting, selected: Option<&Meeting>, next: bool) -> Line {
-    let current = row.status == "current";
+    let current = row.status == MeetingStatus::Current;
     let label = if current {
         "NOW · "
     } else if next {
@@ -822,7 +855,7 @@ pub fn agenda_lines(
         agenda
             .events
             .iter()
-            .position(|row| row.status == "upcoming" && row.meeting)
+            .position(|row| row.status == MeetingStatus::Upcoming && row.meeting)
     } else {
         None
     };
@@ -831,7 +864,7 @@ pub fn agenda_lines(
         let shown = list.len().min(budget);
         for (index, row) in list[..shown].iter().enumerate() {
             lines.push(meeting_row(row, selected, next == Some(index)));
-            if row.status == "current" && row.zoom() {
+            if row.status == MeetingStatus::Current && row.zoom() {
                 lines.push(Line::Buttons(vec![(
                     "Join Zoom meeting now".to_owned(),
                     Act::Join(Box::new(row.clone())),
@@ -1041,6 +1074,7 @@ pub fn draw(frame: &mut Frame<'_>, lines: &[Line], size: f32, draft: &mut String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::AgendaSource;
 
     // Shapes copied from real `tasks_cli.py list` / `calendar_agenda.py` output (trimmed).
     const TASKS: &str = r#"{"tasks": [{"index": 0, "done": false, "text": "branded email"}, {"index": 1, "done": true, "text": "follow-up"}],
@@ -1192,7 +1226,7 @@ mod tests {
     #[test]
     fn join_waits_for_the_lead_time_unless_live() {
         let zoom = Meeting {
-            link_kind: "Zoom".into(),
+            link_kind: LinkKind::Zoom,
             start: 1000.0,
             ..Meeting::default()
         };
@@ -1214,7 +1248,7 @@ mod tests {
         ));
         let plain = Agenda {
             next: Some(Meeting {
-                link_kind: "Calendar".into(),
+                link_kind: LinkKind::Calendar,
                 ..zoom
             }),
             live: true,
@@ -1235,7 +1269,7 @@ mod tests {
             emails: vec!["a@b.co".into()],
             phones: vec!["+1 (555) 010-2000".into()],
             details: "Agenda:\n\n1. numbers".into(),
-            link_kind: "Calendar".into(),
+            link_kind: LinkKind::Calendar,
             ..Meeting::default()
         };
         let lines = details_lines(&row);
@@ -1264,7 +1298,7 @@ mod tests {
         );
         // A Zoom meeting: no location line (it is the link), and a Join button.
         let zoom = Meeting {
-            link_kind: "Zoom".into(),
+            link_kind: LinkKind::Zoom,
             location: "https://zoom.us/j/1".into(),
             ..row
         };
@@ -1325,19 +1359,19 @@ mod tests {
 
     #[test]
     fn agenda_tomorrow_leads_and_done_opens_when_nothing_is_ahead() {
-        let row = |title: &str, status: &str| Meeting {
+        let row = |title: &str, status: MeetingStatus| Meeting {
             title: title.into(),
             time: "1:00 PM – 2:00 PM".into(),
-            status: status.into(),
+            status,
             ..Meeting::default()
         };
         let agenda = Agenda {
             date: "Monday".into(),
-            done: vec![row("Gym", "past")],
+            done: vec![row("Gym", MeetingStatus::Past)],
             tomorrow: vec![
-                row("A", "upcoming"),
-                row("B", "upcoming"),
-                row("C", "upcoming"),
+                row("A", MeetingStatus::Upcoming),
+                row("B", MeetingStatus::Upcoming),
+                row("C", MeetingStatus::Upcoming),
             ],
             countdown: "All of today's meetings are done".into(),
             ..Agenda::default()
@@ -1661,7 +1695,7 @@ mod tests {
             title: "Sync".into(),
             time: "9 – 10".into(),
             payment_label: "$Paid".into(),
-            payment_state: "paid".into(),
+            payment_state: PaymentState::Paid,
             ..Meeting::default()
         };
         assert!(
@@ -1769,7 +1803,7 @@ mod tests {
         assert_eq!(nxt.title, "AI Bootcamp with Aaron — Bob Chen");
         assert!(nxt.join_url.starts_with("zoommtg://"));
         assert!(nxt.payment_label.contains("Reservation $Paid"));
-        assert_eq!(nxt.payment_state, "unpaid");
+        assert_eq!(nxt.payment_state, PaymentState::Unpaid);
         // parse_agenda auto-detects v1 payloads too.
         assert!(parse_agenda(raw).is_ok());
     }
@@ -1780,11 +1814,11 @@ mod tests {
         start_utc: &str,
         end_utc: &str,
         instructor_name: &str,
-        source: &str,
+        source: AgendaSource,
     ) -> crate::protocol::AgendaItem {
         crate::protocol::AgendaItem {
             id: id.into(),
-            source: source.into(),
+            source,
             title: title.into(),
             start_utc: start_utc.into(),
             end_utc: end_utc.into(),
@@ -1809,7 +1843,7 @@ mod tests {
                 "2026-12-23T17:30:00Z",
                 "2026-12-23T18:00:00Z",
                 "Aaron Armstrong",
-                "booking",
+                AgendaSource::Booking,
             ),
         );
         state.agenda.tomorrow = vec![
@@ -1819,7 +1853,7 @@ mod tests {
                 "2026-12-24T17:00:00Z",
                 "2026-12-24T18:00:00Z",
                 "Aaron Armstrong",
-                "booking",
+                AgendaSource::Booking,
             ),
             make_v1_item(
                 "booking:1002",
@@ -1827,7 +1861,7 @@ mod tests {
                 "2026-12-24T19:00:00Z",
                 "2026-12-24T20:00:00Z",
                 "Zach Vorhies",
-                "booking",
+                AgendaSource::Booking,
             ),
             make_v1_item(
                 "gcal:tom_1",
@@ -1835,7 +1869,7 @@ mod tests {
                 "2026-12-24T21:00:00Z",
                 "2026-12-24T22:00:00Z",
                 "",
-                "calendar",
+                AgendaSource::Calendar,
             ),
         ];
 
@@ -1872,7 +1906,7 @@ mod tests {
                 "2026-12-23T18:45:00Z",
                 "2026-12-23T19:00:00Z",
                 "Zach Vorhies",
-                "booking",
+                AgendaSource::Booking,
             ),
         );
         state.agenda.events.push(make_v1_item(
@@ -1881,7 +1915,7 @@ mod tests {
             "2026-12-23T20:00:00Z",
             "2026-12-23T21:00:00Z",
             "Jane Doe",
-            "booking",
+            AgendaSource::Booking,
         ));
         state.agenda.events.push(make_v1_item(
             "gcal:aaron_personal",
@@ -1889,7 +1923,7 @@ mod tests {
             "2026-12-23T21:00:00Z",
             "2026-12-23T22:00:00Z",
             "",
-            "calendar",
+            AgendaSource::Calendar,
         ));
         state.agenda.tomorrow = vec![
             make_v1_item(
@@ -1898,7 +1932,7 @@ mod tests {
                 "2026-12-24T17:00:00Z",
                 "2026-12-24T18:00:00Z",
                 "Zach Vorhies",
-                "booking",
+                AgendaSource::Booking,
             ),
             make_v1_item(
                 "booking:804",
@@ -1906,7 +1940,7 @@ mod tests {
                 "2026-12-24T18:00:00Z",
                 "2026-12-24T19:00:00Z",
                 "Jane Doe",
-                "booking",
+                AgendaSource::Booking,
             ),
             make_v1_item(
                 "booking:805",
@@ -1914,7 +1948,7 @@ mod tests {
                 "2026-12-24T19:00:00Z",
                 "2026-12-24T20:00:00Z",
                 " aaron armstrong ",
-                "booking",
+                AgendaSource::Booking,
             ),
         ];
 

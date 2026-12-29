@@ -1,6 +1,7 @@
 //! Multi-zone clock text. Pure: every string comes from one UTC instant passed in, so the local
 //! time and the remote zones cannot disagree across a minute or midnight.
 
+use crate::env_keys::EnvKey;
 use chrono::{DateTime, Offset as _, TimeZone, Utc};
 use chrono_tz::Tz;
 
@@ -245,8 +246,8 @@ pub fn table(now: DateTime<Utc>, local: Tz, zones: &[String]) -> Table {
 
 /// The session's zone: `TZ`, then the OS setting, then UTC.
 pub fn local_zone() -> Tz {
-    std::env::var("TZ")
-        .ok()
+    EnvKey::Tz
+        .var()
         .and_then(|tz| tz.trim_start_matches(':').parse().ok())
         .or_else(|| {
             iana_time_zone::get_timezone()

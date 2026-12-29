@@ -16,6 +16,8 @@ from pathlib import Path
 from PySide6.QtCore import Property, QLibraryInfo, QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QScreen, QWindow
 
+from talos_bar import _env
+
 
 def _layer_shell_qt_installed() -> bool:
     """Whether layer-shell-qt's Qt plugin is on Qt's plugin path.
@@ -23,7 +25,7 @@ def _layer_shell_qt_installed() -> bool:
     PySide6 from PyPI does not ship it; without it the layer-shell
     integration and the org.kde.layershell QML import both fail to load.
     """
-    dirs = [d for d in os.environ.get("QT_PLUGIN_PATH", "").split(os.pathsep) if d]
+    dirs = [d for d in _env.get(_env.EnvKey.QT_PLUGIN_PATH).split(os.pathsep) if d]
     dirs.append(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))
     return any(Path(d, "wayland-shell-integration", "liblayer-shell.so").is_file() for d in dirs)
 
@@ -31,12 +33,12 @@ def _layer_shell_qt_installed() -> bool:
 def use_layer_shell() -> bool:
     """Decide before QGuiApplication exists: Qt reads the shell integration at startup."""
     # GNOME's compositor does not implement wlr-layer-shell.
-    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").upper().split(":")
+    desktop = _env.get(_env.EnvKey.XDG_CURRENT_DESKTOP).upper().split(":")
     return (
         sys.platform == "linux"
-        and bool(os.environ.get("WAYLAND_DISPLAY"))
-        and os.environ.get("QT_QPA_PLATFORM", "wayland").startswith("wayland")
-        and os.environ.get("TALOS_BAR_LAYER_SHELL", "1") != "0"
+        and bool(_env.get(_env.EnvKey.WAYLAND_DISPLAY))
+        and _env.get(_env.EnvKey.QT_QPA_PLATFORM, "wayland").startswith("wayland")
+        and _env.flag(_env.EnvKey.TALOS_BAR_LAYER_SHELL, default=True)
         and "GNOME" not in desktop
         and _layer_shell_qt_installed()
     )
@@ -45,16 +47,16 @@ def use_layer_shell() -> bool:
 def prepare() -> str:
     """Set process-wide Qt options; return the root QML file name to load."""
     # Qt on KDE sends QML console output to the journal; keep it on stderr.
-    os.environ.setdefault("QT_FORCE_STDERR_LOGGING", "1")
+    _env.set_default(_env.EnvKey.QT_FORCE_STDERR_LOGGING, "1")
     if use_layer_shell():
-        os.environ["QT_WAYLAND_SHELL_INTEGRATION"] = "layer-shell"
+        _env.set_value(_env.EnvKey.QT_WAYLAND_SHELL_INTEGRATION, "layer-shell")
         return "WaylandBar.qml"
     return "Bar.qml"
 
 
 def _state_file() -> Path:
-    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
-    return Path(base) / "talos-bar" / "screen"
+    base = _env.get_path(_env.EnvKey.XDG_STATE_HOME, Path.home() / ".local" / "state")
+    return base / "talos-bar" / "screen"
 
 
 class Placement(QObject):
@@ -78,7 +80,7 @@ class Placement(QObject):
             saved = _state_file().read_text().strip()
         except OSError:
             saved = ""
-        self._wanted = saved or os.environ.get("TALOS_BAR_SCREEN", "")
+        self._wanted = saved or _env.get(_env.EnvKey.TALOS_BAR_SCREEN)
         app = QGuiApplication.instance()
         assert isinstance(app, QGuiApplication)
         app.screenAdded.connect(self._check)

@@ -13,6 +13,7 @@
 //! Mounted filesystems are excluded (`one_filesystem`): the numbers describe
 //! one disk, and a network or FUSE mount is neither counted nor walked.
 
+use crate::env_keys::EnvKey;
 use kernal_api::fs_scan::{self, EntryKind, ScanEntry, ScanOptions};
 use kernal_api::platform::resources;
 use std::collections::HashMap;
@@ -66,7 +67,7 @@ impl Pressure {
 
 /// The configured threshold, clamped to 1..=100; junk falls back to the default.
 pub fn threshold() -> u8 {
-    threshold_from(std::env::var("TALOS_BAR_DISK_THRESHOLD").ok().as_deref())
+    threshold_from(EnvKey::TalosBarDiskThreshold.var().as_deref())
 }
 
 fn threshold_from(raw: Option<&str>) -> u8 {
@@ -82,7 +83,8 @@ fn threshold_from(raw: Option<&str>) -> u8 {
 /// The filesystem the tab watches: `/`, or `TALOS_BAR_DISK_ROOT` for a data
 /// disk or a test fixture.
 pub fn root() -> std::path::PathBuf {
-    std::env::var_os("TALOS_BAR_DISK_ROOT")
+    EnvKey::TalosBarDiskRoot
+        .var_os()
         .map_or_else(|| Path::new("/").to_path_buf(), std::path::PathBuf::from)
 }
 

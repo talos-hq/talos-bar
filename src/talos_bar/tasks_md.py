@@ -37,6 +37,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict, cast
 
+from talos_bar import _env
+
 INBOX = "Agent inbox"
 CLAIM = "claimed"
 
@@ -407,7 +409,7 @@ def _span(where: dict[int, int], i1: int, i2: int, size: int) -> tuple[int, int]
 
 
 def repo() -> Path:
-    return Path(os.environ.get("TASKS_REPO", Path.home() / "dev" / "tasks"))
+    return _env.get_path(_env.EnvKey.TASKS_REPO, Path.home() / "dev" / "tasks")
 
 
 @contextlib.contextmanager
@@ -493,8 +495,8 @@ def _parser() -> argparse.ArgumentParser:
                 sp.add_argument("text")
             if name in ("done", "claim"):
                 sp.add_argument("--note", help="evidence or context, added as a note")
-        sp.add_argument("--agent", default=os.environ.get("TASKS_AGENT", ""))
-        sp.add_argument("--session", default=os.environ.get("TASKS_SESSION", ""))
+        sp.add_argument("--agent", default=_env.get(_env.EnvKey.TASKS_AGENT))
+        sp.add_argument("--session", default=_env.get(_env.EnvKey.TASKS_SESSION))
         sp.add_argument("--if-rev", help="fail with exit 4 unless the file is still at this rev")
     return p
 

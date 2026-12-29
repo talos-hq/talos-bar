@@ -15,14 +15,15 @@
 //! - `{"op":"dictate","action":"stop"}` → `{"ok":true}`, then subscribers get
 //!   `{"event":"dictation","text":"..."}` once talos-vox has transcribed it
 
+mod env_keys;
 mod golinks;
 mod search;
 
+use env_keys::EnvKey;
 use kernal_api::app_catalog::{self, AppEntry};
 use kernal_api::global_hotkey::{Chord, HotkeyEvent, HotkeyHandle, HotkeyOptions};
 use kernal_api::{IpcAsyncListener, IpcEndpoint};
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
@@ -48,6 +49,27 @@ enum Request {
 enum DictateAction {
     Start,
     Stop,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Response {
+    Hits { hits: Vec<search::Hit> },
+    Ok { ok: bool },
+    Status { ok: bool, subscribers: usize },
+    Error { error: String },
+}
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "event", rename_all = "lowercase")]
+enum DaemonEvent {
+    Show,
+    Dictation { text: String },
+}
+
+#[derive(Deserialize)]
+struct VoxOutcome {
+    text: Option<String>,
 }
 
 /// Dictation is talos-vox's daemon driven through its CLI: it owns the mic (through kernal-api's
@@ -97,15 +119,15 @@ impl Vox {
                 Duration::from_secs(70),
             )
             .await?;
-        let outcome: serde_json::Value = serde_json::from_slice(&out).ok()?;
-        let text = outcome.get("text")?.as_str()?.trim();
-        (!text.is_empty()).then(|| text.to_owned())
+        let outcome: VoxOutcome = serde_json::from_slice(&out).ok()?;
+        let text = outcome.text?.trim().to_owned();
+        (!text.is_empty()).then_some(text)
     }
 }
 
 struct State {
     apps: Mutex<(Instant, Vec<AppEntry>)>,
-    events: broadcast::Sender<serde_json::Value>,
+    events: broadcast::Sender<DaemonEvent>,
     /// App-catalog id that opens `url:` hits, e.g. `brave-browser.desktop`.
     browser: Option<String>,
     /// Known go/ links (links file + history), for completion.
@@ -171,35 +193,39 @@ where
             break;
         }
         let reply = match serde_json::from_str::<Request>(&line) {
-            Ok(Request::Query { q }) => {
-                json!({ "hits": state.query(&q).await })
-            }
-            Ok(Request::Activate { id }) => json!({ "ok": state.activate(&id).await }),
-            Ok(Request::Ping) => json!({ "ok": true }),
+            Ok(Request::Query { q }) => Response::Hits {
+                hits: state.query(&q).await,
+            },
+            Ok(Request::Activate { id }) => Response::Ok {
+                ok: state.activate(&id).await,
+            },
+            Ok(Request::Ping) => Response::Ok { ok: true },
             Ok(Request::Show) => {
-                let _ = state.events.send(json!({ "event": "show" }));
-                json!({ "ok": true, "subscribers": state.events.receiver_count() })
+                let _ = state.events.send(DaemonEvent::Show);
+                Response::Status {
+                    ok: true,
+                    subscribers: state.events.receiver_count(),
+                }
             }
-            Ok(Request::Status) => {
-                json!({ "ok": true, "subscribers": state.events.receiver_count() })
-            }
+            Ok(Request::Status) => Response::Status {
+                ok: true,
+                subscribers: state.events.receiver_count(),
+            },
             Ok(Request::Dictate {
                 action: DictateAction::Start,
-            }) => {
-                json!({ "ok": state.vox.start().await })
-            }
+            }) => Response::Ok {
+                ok: state.vox.start().await,
+            },
             Ok(Request::Dictate {
                 action: DictateAction::Stop,
             }) => {
                 let state = Arc::clone(&state);
                 tokio::spawn(async move {
                     if let Some(text) = state.vox.stop().await {
-                        let _ = state
-                            .events
-                            .send(json!({ "event": "dictation", "text": text }));
+                        let _ = state.events.send(DaemonEvent::Dictation { text });
                     }
                 });
-                json!({ "ok": true })
+                Response::Ok { ok: true }
             }
             Ok(Request::Subscribe) => {
                 if write.write_all(b"{\"ok\":true}\n").await.is_err() {
@@ -207,14 +233,17 @@ where
                 }
                 let mut events = state.events.subscribe();
                 while let Ok(event) = events.recv().await {
-                    let line = format!("{event}\n");
-                    if write.write_all(line.as_bytes()).await.is_err() {
+                    let mut out = serde_json::to_vec(&event).unwrap_or_default();
+                    out.push(b'\n');
+                    if write.write_all(&out).await.is_err() {
                         return;
                     }
                 }
                 return;
             }
-            Err(err) => json!({ "error": err.to_string() }),
+            Err(err) => Response::Error {
+                error: err.to_string(),
+            },
         };
         let mut out = serde_json::to_vec(&reply).unwrap_or_default();
         out.push(b'\n');
@@ -226,8 +255,8 @@ where
 
 /// The per-user endpoint: a socket in the runtime dir, or a named pipe where that is the transport.
 fn runtime_dir() -> std::path::PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
+    EnvKey::XdgRuntimeDir
+        .path()
         .unwrap_or_else(std::env::temp_dir)
 }
 
@@ -241,7 +270,7 @@ fn default_endpoint() -> String {
     .unwrap_or_else(|| "talos-searchd".into())
 }
 
-async fn hotkey_loop(chord: String, events: broadcast::Sender<serde_json::Value>) {
+async fn hotkey_loop(chord: String, events: broadcast::Sender<DaemonEvent>) {
     let options = match Chord::parse(&chord)
         .and_then(|c| HotkeyOptions::new("talos-search", "Open talos search", c))
     {
@@ -257,7 +286,7 @@ async fn hotkey_loop(chord: String, events: broadcast::Sender<serde_json::Value>
         if let Some(HotkeyEvent::Pressed) =
             handle.next_event_within(Duration::from_secs(3600)).await
         {
-            let _ = events.send(json!({ "event": "show" }));
+            let _ = events.send(DaemonEvent::Show);
         }
     }
 }

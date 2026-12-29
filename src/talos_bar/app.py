@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import os
 import sys
 import traceback
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
-from typing import cast
+from typing import TypedDict, cast
 
 from PySide6.QtCore import (
     Property,
@@ -26,17 +27,60 @@ from PySide6.QtGui import QFont, QGuiApplication, QIcon, QPixmap, QRegion, QWind
 from PySide6.QtQml import QQmlApplicationEngine, QQmlError, QQmlImageProviderBase
 from PySide6.QtQuick import QQuickImageProvider
 
-from talos_bar import glue, platform, search
+from talos_bar import _env, glue, platform, search
 
 QML_DIR = Path(__file__).parent / "qml"
+
+
+class _JobKind(Enum):
+    """Kind of background job result posted back to the GUI thread."""
+
+    ITEM = "item"
+    ACTION = "action"
+    POPUP = "popup"
+
+
+@dataclass(frozen=True, slots=True)
+class _QueuedAction:
+    """One serialized QML action waiting to run on the thread pool."""
+
+    item: glue.Item
+    name: str
+    payload: str
+    saved_text: str
+    revision: int
+
+
+class ItemContent(TypedDict):
+    """QML delegate view model for a single bar item."""
+
+    id: str
+    text: str
+    subtext: str
+    icon: str
+    dot: str
+    badge: str
+    badgeColor: str
+    alert: str
+    tooltip: str
+    error: bool
+    plain: bool
+    expandable: bool
+    hover: bool
+
+
+def _wire_job_kind(kind: _JobKind | str) -> str:  # pyrighter: edge
+    return kind.value if isinstance(kind, _JobKind) else kind
 
 
 class _Job(QRunnable):
     """Runs one glue call on the pool and posts its result back as `kind`."""
 
-    def __init__(self, bar: Bar, item_id: str, kind: str, fn: Callable[[glue.Context], object]) -> None:
+    def __init__(
+        self, bar: Bar, item_id: str, kind: _JobKind | str, fn: Callable[[glue.Context], object]
+    ) -> None:
         super().__init__()
-        self.bar, self.item_id, self.kind, self.fn = bar, item_id, kind, fn
+        self.bar, self.item_id, self.kind, self.fn = bar, item_id, _wire_job_kind(kind), fn
 
     def run(self) -> None:
         try:
@@ -47,7 +91,7 @@ class _Job(QRunnable):
             self.bar.result.emit(self.item_id, self.kind, str(exc), True)
 
 
-def _blank_view(it: glue.Item) -> dict[str, object]:
+def _blank_view(it: glue.Item) -> ItemContent:
     return {
         "id": it.id,
         "text": it.label,
@@ -70,12 +114,12 @@ class ItemView(QObject):
 
     changed = Signal()
 
-    def __init__(self, value: dict[str, object], parent: QObject) -> None:
+    def __init__(self, value: ItemContent, parent: QObject) -> None:
         super().__init__(parent)
         self.value = value
 
     @Property("QVariantMap", notify=changed)  # pyright: ignore[reportArgumentType]
-    def content(self) -> dict[str, object]:
+    def content(self) -> ItemContent:
         return self.value
 
 
@@ -149,11 +193,11 @@ class Bar(QObject):
         super().__init__()
         self.ctx = glue.Context()
         self._items: dict[str, glue.Item] = {}
-        self._view: dict[str, dict[str, object]] = {}
+        self._view: dict[str, ItemContent] = {}
         self._item_views: dict[str, ItemView] = {}
         self._timers: dict[str, QTimer] = {}
         self._pool = QThreadPool.globalInstance()
-        self._actions: dict[str, list[tuple[glue.Item, str, str, str, int]]] = {}
+        self._actions: dict[str, list[_QueuedAction]] = {}
         self._popup_versions: dict[str, int] = {}
         # Last `open_popup` token per item; see glue.Rich.
         self._popup_tokens: dict[str, str] = {}
@@ -227,7 +271,9 @@ class Bar(QObject):
             for it in glue.load_file(f):
                 self._items[it.id] = it
                 v = self._view.setdefault(it.id, _blank_view(it))
-                v.update(plain=it.plain, expandable=it.popup is not None, hover=it.hover)
+                v["plain"] = it.plain
+                v["expandable"] = it.popup is not None
+                v["hover"] = it.hover
                 if it.id not in self._item_views:
                     self._item_views[it.id] = ItemView(v, self)
                 self._item_views[it.id].changed.emit()
@@ -266,10 +312,15 @@ class Bar(QObject):
         if kind.startswith("popup:"):
             if kind != f"popup:{self._popup_versions.get(item_id, 0)}":
                 return
-            kind = "popup"
-        if kind == "action":
+            resolved_kind = _JobKind.POPUP
+        else:
+            try:
+                resolved_kind = _JobKind(kind)
+            except ValueError:
+                resolved_kind = _JobKind.ITEM
+        if resolved_kind is _JobKind.ACTION:
             self._finish_action(item_id, error, str(out) if error else "")
-        if kind == "popup":
+        if resolved_kind is _JobKind.POPUP:
             if item_id == self._open:
                 content = cast("Mapping[str, object]", out) if isinstance(out, dict) else None
                 self._set_popup(item_id, content or {}, error)
@@ -278,7 +329,7 @@ class Bar(QObject):
         v["error"] = error
         if isinstance(out, dict):
             rich = cast("glue.Rich", out)
-            v["text"] = rich.get("text", str(v["text"]))
+            v["text"] = rich.get("text", v["text"])
             v["subtext"] = rich.get("subtext", "")
             v["icon"] = rich.get("icon", "")
             v["dot"] = rich.get("dot", "")
@@ -407,7 +458,15 @@ class Bar(QObject):
         saved_text, revision = payload, -1
         if name == "save" and item_id in self._drafts:
             saved_text, revision = self._drafts[item_id], self._draft_revisions[item_id]
-        queue.append((it, name, payload, saved_text, revision))
+        queue.append(
+            _QueuedAction(
+                item=it,
+                name=name,
+                payload=payload,
+                saved_text=saved_text,
+                revision=revision,
+            )
+        )
         if len(queue) == 1:
             self._start_action(item_id)
 
@@ -444,18 +503,26 @@ class Bar(QObject):
         self._pool.start(_Job(self, it.id, f"popup:{version}", it.popup))
 
     def _start_action(self, item_id: str) -> None:
-        it, name, payload, _, _ = self._actions[item_id][0]
+        queued = self._actions[item_id][0]
+        it, name, payload = queued.item, queued.name, queued.payload
         handler = it.actions[name]
 
         def run(ctx: glue.Context) -> glue.Output:
             handler(ctx, payload)
             return it.refresh(ctx) if it.refresh else None
 
-        self._pool.start(_Job(self, item_id, "action", run))
+        self._pool.start(_Job(self, item_id, _JobKind.ACTION, run))
 
     def _finish_action(self, item_id: str, error: bool, message: str) -> None:
         queue = self._actions[item_id]
-        it, name, payload, saved_text, revision = queue.pop(0)
+        queued = queue.pop(0)
+        it, name, payload, saved_text, revision = (
+            queued.item,
+            queued.name,
+            queued.payload,
+            queued.saved_text,
+            queued.revision,
+        )
         if name == "save":
             if error:
                 self._draft_errors[item_id] = message
@@ -500,7 +567,7 @@ def main(argv: list[str] | None = None) -> int:
     # Created before the QML loads so its menu can bind to it at once.
     placement = platform.Placement()
     engine.rootContext().setContextProperty("placement", placement)
-    engine.rootContext().setContextProperty("barAlign", os.environ.get("TALOS_BAR_ALIGN", "right"))
+    engine.rootContext().setContextProperty("barAlign", _env.get(_env.EnvKey.TALOS_BAR_ALIGN, "right"))
     engine.rootContext().setContextProperty("layerShell", qml.name == "WaylandBar.qml")
     engine.warnings.connect(_print_warnings)
     engine.load(QUrl.fromLocalFile(str(qml)))

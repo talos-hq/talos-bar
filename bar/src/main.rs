@@ -7,6 +7,7 @@
 mod clock;
 mod config;
 mod disk;
+mod env_keys;
 mod feeds;
 mod launch;
 mod layout;

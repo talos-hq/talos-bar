@@ -1,7 +1,8 @@
 //! Where results come from: talos-searchd's line-JSON protocol over kernal-api IPC.
 
+use crate::env_keys::EnvKey;
 use kernal_api::platform::ipc::{Endpoint, Stream};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead as _, BufReader, Write as _};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -9,7 +10,7 @@ use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_secs(2);
 
 /// One result row, as `talos-searchd` serialises its `Hit`.
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Hit {
     /// `app:<id>` or `url:<uri>`; handed back verbatim to `activate`.
     pub id: String,
@@ -19,6 +20,32 @@ pub struct Hit {
     /// What Tab puts in the query box (a go/ link completion), when the daemon offers it.
     #[serde(default)]
     pub complete: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "op", rename_all = "lowercase")]
+enum Request {
+    Query { q: String },
+    Activate { id: String },
+    Subscribe,
+}
+
+#[derive(Debug, Deserialize)]
+struct Reply {
+    #[serde(default)]
+    hits: Option<Vec<Hit>>,
+    #[serde(default)]
+    ok: Option<bool>,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "event", rename_all = "lowercase")]
+enum DaemonEvent {
+    Show,
+    #[serde(other)]
+    Other,
 }
 
 /// The popover's view of the search backend.
@@ -42,7 +69,7 @@ impl Searchd {
         })
     }
 
-    fn request(&mut self, request: &serde_json::Value) -> io::Result<serde_json::Value> {
+    fn request(&mut self, request: &Request) -> io::Result<Reply> {
         let result = self.request_once(request);
         if result.is_err() {
             self.conn = None;
@@ -50,7 +77,7 @@ impl Searchd {
         result
     }
 
-    fn request_once(&mut self, request: &serde_json::Value) -> io::Result<serde_json::Value> {
+    fn request_once(&mut self, request: &Request) -> io::Result<Reply> {
         if self.conn.is_none() {
             let stream = Stream::connect_within(&self.endpoint, TIMEOUT)?;
             stream.set_recv_timeout(Some(TIMEOUT))?;
@@ -71,8 +98,8 @@ impl Searchd {
                 "talos-searchd closed the connection",
             ));
         }
-        let reply: serde_json::Value = serde_json::from_str(&reply).map_err(io::Error::other)?;
-        match reply.get("error").and_then(serde_json::Value::as_str) {
+        let reply: Reply = serde_json::from_str(&reply).map_err(io::Error::other)?;
+        match reply.error {
             Some(error) => Err(io::Error::other(format!("talos-searchd: {error}"))),
             None => Ok(reply),
         }
@@ -81,17 +108,13 @@ impl Searchd {
 
 impl Source for Searchd {
     fn query(&mut self, q: &str) -> io::Result<Vec<Hit>> {
-        let reply = self.request(&serde_json::json!({ "op": "query", "q": q }))?;
-        let hits = reply.get("hits").cloned().unwrap_or_default();
-        serde_json::from_value(hits).map_err(io::Error::other)
+        let reply = self.request(&Request::Query { q: q.to_owned() })?;
+        Ok(reply.hits.unwrap_or_default())
     }
 
     fn activate(&mut self, id: &str) -> io::Result<bool> {
-        let reply = self.request(&serde_json::json!({ "op": "activate", "id": id }))?;
-        Ok(reply
-            .get("ok")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false))
+        let reply = self.request(&Request::Activate { id: id.to_owned() })?;
+        Ok(reply.ok.unwrap_or(false))
     }
 }
 
@@ -116,10 +139,12 @@ pub fn follow(endpoint: &Endpoint, shows: &Sender<()>, on_ack: impl FnOnce()) ->
     let mut stream = Stream::connect_within(endpoint, TIMEOUT)?;
     stream.set_send_timeout(Some(TIMEOUT))?;
     stream.set_recv_timeout(Some(TIMEOUT))?;
-    stream.write_all(b"{\"op\":\"subscribe\"}\n")?;
+    let mut sub = serde_json::to_vec(&Request::Subscribe).map_err(io::Error::other)?;
+    sub.push(b'\n');
+    stream.write_all(&sub)?;
     let mut lines = BufReader::new(stream.try_clone()?).lines();
-    let ack: serde_json::Value = match lines.next() {
-        Some(line) => serde_json::from_str(&line?).map_err(io::Error::other)?,
+    let ack_line = match lines.next() {
+        Some(line) => line?,
         None => {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
@@ -127,22 +152,20 @@ pub fn follow(endpoint: &Endpoint, shows: &Sender<()>, on_ack: impl FnOnce()) ->
             ));
         }
     };
-    if ack.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+    let ack: Reply = serde_json::from_str(&ack_line).map_err(io::Error::other)?;
+    if ack.ok != Some(true) {
         return Err(io::Error::other(format!(
-            "talos-searchd refused subscribe: {ack}"
+            "talos-searchd refused subscribe: {ack_line}"
         )));
     }
     on_ack();
     // Events arrive only on hotkey presses: wait for them indefinitely.
     stream.set_recv_timeout(None)?;
     for line in lines {
-        let event: serde_json::Value = match serde_json::from_str(&line?) {
-            Ok(event) => event,
-            Err(_) => continue,
+        let Ok(event) = serde_json::from_str::<DaemonEvent>(&line?) else {
+            continue;
         };
-        if event.get("event").and_then(serde_json::Value::as_str) == Some("show")
-            && shows.send(()).is_err()
-        {
+        if matches!(event, DaemonEvent::Show) && shows.send(()).is_err() {
             return Ok(Ended::Receiver);
         }
     }
@@ -180,8 +203,8 @@ pub fn subscribe_forever(endpoint: &Endpoint, shows: &Sender<()>) {
 
 /// The same per-user endpoint `talos-searchd` picks by default.
 pub fn default_endpoint() -> String {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(std::path::PathBuf::from)
+    let dir = EnvKey::XdgRuntimeDir
+        .path()
         .unwrap_or_else(std::env::temp_dir);
     kernal_api::platform::ipc::EndpointAddressCandidates::new(
         Some("talos-searchd".into()),
@@ -196,8 +219,25 @@ mod tests {
     use super::*;
     use kernal_api::platform::ipc::Listener;
 
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum MockReply {
+        Hits { hits: Vec<MockHit> },
+        Ok { ok: bool },
+        Error { error: &'static str },
+    }
+
+    #[derive(Serialize)]
+    struct MockHit {
+        id: &'static str,
+        title: &'static str,
+        subtitle: &'static str,
+        icon: Option<&'static str>,
+        score: u32,
+    }
+
     /// A one-connection peer on a real kernal-api endpoint that answers like talos-searchd.
-    fn serve_once(test: &str) -> (String, std::thread::JoinHandle<Vec<serde_json::Value>>) {
+    fn serve_once(test: &str) -> (String, std::thread::JoinHandle<Vec<Request>>) {
         let address = if cfg!(windows) {
             format!("talos-popover-{test}-{}", std::process::id())
         } else {
@@ -216,20 +256,28 @@ mod tests {
             let mut lines = BufReader::new(stream.try_clone().expect("clone")).lines();
             let mut seen = Vec::new();
             while let Some(Ok(line)) = lines.next() {
-                let request: serde_json::Value = serde_json::from_str(&line).expect("json");
-                let reply = match request["op"].as_str() {
-                    Some("query") => serde_json::json!({ "hits": [
-                        { "id": "app:firefox.desktop", "title": "Firefox", "subtitle": "Web Browser", "icon": null, "score": 9 }
-                    ]}),
-                    Some("activate") => {
-                        serde_json::json!({ "ok": request["id"] == "app:firefox.desktop" })
-                    }
-                    _ => serde_json::json!({ "error": "unknown op" }),
+                let request: Request = serde_json::from_str(&line).expect("json");
+                let reply = match &request {
+                    Request::Query { .. } => MockReply::Hits {
+                        hits: vec![MockHit {
+                            id: "app:firefox.desktop",
+                            title: "Firefox",
+                            subtitle: "Web Browser",
+                            icon: None,
+                            score: 9,
+                        }],
+                    },
+                    Request::Activate { id } => MockReply::Ok {
+                        ok: id == "app:firefox.desktop",
+                    },
+                    Request::Subscribe => MockReply::Error {
+                        error: "unknown op",
+                    },
                 };
                 seen.push(request);
-                stream
-                    .write_all(format!("{reply}\n").as_bytes())
-                    .expect("write");
+                let mut out = serde_json::to_vec(&reply).expect("serialize");
+                out.push(b'\n');
+                stream.write_all(&out).expect("write");
             }
             seen
         });
@@ -254,7 +302,7 @@ mod tests {
         assert!(!client.activate("app:nope").expect("activate"));
         drop(client);
         let seen = server.join().expect("server");
-        assert_eq!(seen[0], serde_json::json!({ "op": "query", "q": "fire" }));
+        assert_eq!(seen[0], Request::Query { q: "fire".into() });
         assert_eq!(seen.len(), 3);
     }
 

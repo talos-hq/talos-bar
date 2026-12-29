@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import TypeGuard, cast
 
 PROTOCOL_ID = "talos-bar-state/v1"
 SUPPORTED_MAJOR = 1
@@ -27,6 +28,15 @@ _KNOWN_TONES = frozenset({"paid", "unpaid", "warn", "info", "neutral", "error"})
 
 class ProtocolError(ValueError):
     """Raised when a payload violates the talos-bar-state/v1 contract."""
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class Semver:
+    """Parsed `<major>.<minor>.<patch>` semantic version."""
+
+    major: int
+    minor: int
+    patch: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +113,7 @@ class AgendaItem:
     visit_status: str
     instructor_name: str
     booking_id: int | None = None
-    session_block: dict[str, object] | None = None
+    session_block: Mapping[str, object] | None = None  # pyrighter: edge
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +139,10 @@ class AlertItem:
         return self.severity if self.severity in _KNOWN_SEVERITIES else "info"
 
 
+def _empty_sections() -> Mapping[str, object]:  # pyrighter: edge
+    return {}
+
+
 @dataclass(frozen=True, slots=True)
 class RemoteState:
     protocol: str
@@ -143,7 +157,7 @@ class RemoteState:
     alerts: tuple[AlertItem, ...] = ()
     client_update: ClientUpdate | None = None
     preferences: Preferences | None = None
-    sections: dict[str, object] = field(default_factory=dict)
+    sections: Mapping[str, object] = field(default_factory=_empty_sections)  # pyrighter: edge
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,19 +170,46 @@ class CompatibilityResult:
     release_url: str
 
 
-def _as_dict(value: object) -> dict[str, object] | None:
-    if not isinstance(value, dict):
-        return None
-    raw = cast(dict[object, object], value)
-    if not all(isinstance(k, str) for k in raw):
-        return None
-    return cast(dict[str, object], raw)
+@dataclass(frozen=True, slots=True)
+class _JsonObject:  # pyrighter: edge
+    """Boundary reader wrapping a decoded JSON mapping."""
 
+    data: Mapping[str, object]  # pyrighter: edge
 
-def _as_list(value: object) -> list[object] | None:
-    if not isinstance(value, list):
-        return None
-    return cast(list[object], value)
+    @classmethod
+    def from_raw(cls, value: object) -> _JsonObject | None:
+        if not isinstance(value, Mapping):
+            return None
+        raw = cast("Mapping[object, object]", value)
+        if not all(isinstance(k, str) for k in raw):
+            return None
+        return cls(cast("Mapping[str, object]", raw))
+
+    def field(self, key: str) -> object:
+        return self.data.get(key)
+
+    def str_or(self, key: str, default: str = "") -> str:
+        val = self.data.get(key)
+        return val if isinstance(val, str) else default
+
+    def bool_or(self, key: str, default: bool = False) -> bool:
+        val = self.data.get(key)
+        return val if isinstance(val, bool) else default
+
+    def int_or(self, key: str, default: int = 0) -> int:
+        val = self.data.get(key)
+        return val if _is_int(val) else default
+
+    def opt_int(self, key: str) -> int | None:
+        val = self.data.get(key)
+        return val if _is_int(val) else None
+
+    def obj(self, key: str) -> _JsonObject | None:
+        return _JsonObject.from_raw(self.data.get(key))
+
+    def items(self, key: str) -> list[object] | None:
+        val = self.data.get(key)
+        return cast("list[object]", val) if isinstance(val, list) else None
 
 
 def _is_iso_datetime(value: object) -> bool:
@@ -181,39 +222,39 @@ def _is_iso_datetime(value: object) -> bool:
     return True
 
 
-def _is_int(value: object) -> bool:
+def _is_int(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def load_schema(path: Path) -> dict[str, object]:
+def load_schema(path: Path) -> Mapping[str, object]:  # pyrighter: edge
     """Load and structurally verify the talos-bar-state/v1 JSON Schema file."""
     loaded = cast("object", json.loads(path.read_text(encoding="utf-8")))
-    doc = _as_dict(loaded)
+    doc = _JsonObject.from_raw(loaded)
     if doc is None:
         raise ProtocolError("Schema document must be a JSON object")
-    if doc.get("$schema") != "https://json-schema.org/draft/2020-12/schema":
+    if doc.field("$schema") != "https://json-schema.org/draft/2020-12/schema":
         raise ProtocolError("Schema must declare JSON Schema Draft 2020-12")
-    if not isinstance(doc.get("properties"), dict):
+    if doc.obj("properties") is None:
         raise ProtocolError("Schema must define properties")
-    return doc
+    return doc.data
 
 
 def _validate_agenda_item(raw: object, prefix: str, errors: list[str]) -> None:
-    item = _as_dict(raw)
+    item = _JsonObject.from_raw(raw)
     if item is None:
         errors.append(f"{prefix}: must be an object")
         return
     for key in ("id", "title"):
-        val = item.get(key)
+        val = item.field(key)
         if not isinstance(val, str) or not val:
             errors.append(f"{prefix}.{key}: must be a non-empty string")
-    if item.get("source") not in _SOURCES:
+    if item.field("source") not in _SOURCES:
         errors.append(f"{prefix}.source: must be one of {sorted(_SOURCES)}")
     for key in ("start_utc", "end_utc"):
-        if not _is_iso_datetime(item.get(key)):
+        if not _is_iso_datetime(item.field(key)):
             errors.append(f"{prefix}.{key}: must be ISO-8601 date-time")
     for key in ("all_day", "meeting", "opaque"):
-        if not isinstance(item.get(key), bool):
+        if not isinstance(item.field(key), bool):
             errors.append(f"{prefix}.{key}: must be boolean")
     for key in (
         "location",
@@ -225,191 +266,181 @@ def _validate_agenda_item(raw: object, prefix: str, errors: list[str]) -> None:
         "visit_status",
         "instructor_name",
     ):
-        if not isinstance(item.get(key), str):
+        if not isinstance(item.field(key), str):
             errors.append(f"{prefix}.{key}: must be string")
-    contacts = _as_dict(item.get("contacts"))
+    contacts = item.obj("contacts")
     if contacts is None:
         errors.append(f"{prefix}.contacts: must be an object")
     else:
         for ck in ("emails", "phones"):
-            vals = _as_list(contacts.get(ck))
+            vals = contacts.items(ck)
             if vals is None or not all(isinstance(v, str) for v in vals):
                 errors.append(f"{prefix}.contacts.{ck}: must be list of strings")
-    badges = _as_list(item.get("badges"))
+    badges = item.items("badges")
     if badges is None:
         errors.append(f"{prefix}.badges: must be a list")
     else:
         for idx, b_raw in enumerate(badges):
-            b = _as_dict(b_raw)
+            b = _JsonObject.from_raw(b_raw)
             if b is None:
                 errors.append(f"{prefix}.badges[{idx}]: must be an object")
                 continue
             for bk in ("text", "tone"):
-                bv = b.get(bk)
+                bv = b.field(bk)
                 if not isinstance(bv, str) or not bv:
                     errors.append(f"{prefix}.badges[{idx}].{bk}: must be non-empty string")
-    bid = item.get("booking_id")
+    bid = item.field("booking_id")
     if bid is not None and not _is_int(bid):
         errors.append(f"{prefix}.booking_id: must be integer or null")
-    sblock = item.get("session_block")
-    if sblock is not None and _as_dict(sblock) is None:
+    sblock = item.field("session_block")
+    if sblock is not None and _JsonObject.from_raw(sblock) is None:
         errors.append(f"{prefix}.session_block: must be object or null")
 
 
 def validate_state_dict(raw: object) -> list[str]:
     """Validate a decoded JSON value against the talos-bar-state/v1 schema."""
     errors: list[str] = []
-    doc = _as_dict(raw)
+    doc = _JsonObject.from_raw(raw)
     if doc is None:
         return ["root: must be a JSON object"]
-    if doc.get("protocol") != PROTOCOL_ID:
+    if doc.field("protocol") != PROTOCOL_ID:
         errors.append(f"protocol: must equal {PROTOCOL_ID!r}")
-    sv = doc.get("schema_version")
+    sv = doc.field("schema_version")
     if not isinstance(sv, str) or not _SCHEMA_VER_RE.fullmatch(sv):
         errors.append("schema_version: must match '<major>.<minor>'")
-    ver = doc.get("version")
+    ver = doc.field("version")
     if not isinstance(ver, str) or not (8 <= len(ver) <= 128):
         errors.append("version: must be string of length 8..128")
     for tk in ("generated_at", "server_now_utc"):
-        if not _is_iso_datetime(doc.get(tk)):
+        if not _is_iso_datetime(doc.field(tk)):
             errors.append(f"{tk}: must be ISO-8601 date-time")
-    ttl = doc.get("ttl_seconds")
-    if not _is_int(ttl) or not (15 <= cast(int, ttl) <= 86400):
+    ttl = doc.opt_int("ttl_seconds")
+    if ttl is None or not (15 <= ttl <= 86400):
         errors.append("ttl_seconds: must be integer in 15..86400")
 
-    cu_raw = doc.get("client_update")
+    cu_raw = doc.field("client_update")
     if cu_raw is not None:
-        cu = _as_dict(cu_raw)
+        cu = _JsonObject.from_raw(cu_raw)
         if cu is None:
             errors.append("client_update: must be object or null")
         else:
             for vk in ("min_client_version", "recommended_client_version"):
-                vv = cu.get(vk)
+                vv = cu.field(vk)
                 if not isinstance(vv, str) or not _SEMVER_RE.fullmatch(vv):
                     errors.append(f"client_update.{vk}: must be semver '<x>.<y>.<z>'")
-            if not isinstance(cu.get("update_required"), bool):
+            if not isinstance(cu.field("update_required"), bool):
                 errors.append("client_update.update_required: must be boolean")
 
-    actor = _as_dict(doc.get("actor"))
+    actor = doc.obj("actor")
     if actor is None:
         errors.append("actor: must be an object")
     else:
-        if actor.get("role") not in _ROLES:
+        if actor.field("role") not in _ROLES:
             errors.append(f"actor.role: must be one of {sorted(_ROLES)}")
         for ak in ("slug", "display_name", "tz"):
-            av = actor.get(ak)
+            av = actor.field(ak)
             if not isinstance(av, str) or not av:
                 errors.append(f"actor.{ak}: must be non-empty string")
-        ac = actor.get("accent_color")
+        ac = actor.field("accent_color")
         if not isinstance(ac, str) or not _HEX_COLOR_RE.fullmatch(ac):
             errors.append("actor.accent_color: must match '#RRGGBB'")
 
-    prefs_raw = doc.get("preferences")
+    prefs_raw = doc.field("preferences")
     if prefs_raw is not None:
-        prefs = _as_dict(prefs_raw)
+        prefs = _JsonObject.from_raw(prefs_raw)
         if prefs is None:
             errors.append("preferences: must be object or null")
         else:
-            p_color = prefs.get("accent_color")
+            p_color = prefs.field("accent_color")
             if p_color is not None and (not isinstance(p_color, str) or not _HEX_COLOR_RE.fullmatch(p_color)):
                 errors.append("preferences.accent_color: must match '#RRGGBB'")
-            p_rows = prefs.get("agenda_rows")
-            if p_rows is not None and (not _is_int(p_rows) or not (1 <= cast(int, p_rows) <= 50)):
-                errors.append("preferences.agenda_rows: must be integer in 1..50")
+            p_rows_raw = prefs.field("agenda_rows")
+            if p_rows_raw is not None:
+                p_rows = prefs.opt_int("agenda_rows")
+                if p_rows is None or not (1 <= p_rows <= 50):
+                    errors.append("preferences.agenda_rows: must be integer in 1..50")
 
-    caps = _as_dict(doc.get("capabilities"))
+    caps = doc.obj("capabilities")
     if caps is None:
         errors.append("capabilities: must be an object")
     else:
         for ck in ("agenda", "alerts"):
-            if not isinstance(caps.get(ck), bool):
+            if not isinstance(caps.field(ck), bool):
                 errors.append(f"capabilities.{ck}: must be boolean")
 
-    agenda = _as_dict(doc.get("agenda"))
+    agenda = doc.obj("agenda")
     if agenda is None:
         errors.append("agenda: must be an object")
     else:
-        if agenda.get("source_status") not in _SOURCE_STATUSES:
+        if agenda.field("source_status") not in _SOURCE_STATUSES:
             errors.append(f"agenda.source_status: must be one of {sorted(_SOURCE_STATUSES)}")
-        free_until = agenda.get("free_until_utc")
+        free_until = agenda.field("free_until_utc")
         if free_until is not None and not _is_iso_datetime(free_until):
             errors.append("agenda.free_until_utc: must be ISO-8601 date-time or null")
         for list_key in ("events", "tomorrow"):
-            items = _as_list(agenda.get(list_key))
+            items = agenda.items(list_key)
             if items is None:
                 errors.append(f"agenda.{list_key}: must be a list")
             else:
                 for idx, entry in enumerate(items):
                     _validate_agenda_item(entry, f"agenda.{list_key}[{idx}]", errors)
 
-    alerts = _as_list(doc.get("alerts"))
+    alerts = doc.items("alerts")
     if alerts is None:
         errors.append("alerts: must be a list")
     else:
         for idx, a_raw in enumerate(alerts):
-            a = _as_dict(a_raw)
+            a = _JsonObject.from_raw(a_raw)
             if a is None:
                 errors.append(f"alerts[{idx}]: must be an object")
                 continue
             for ak in ("id", "severity", "label"):
-                av = a.get(ak)
+                av = a.field(ak)
                 if not isinstance(av, str) or not av:
                     errors.append(f"alerts[{idx}].{ak}: must be non-empty string")
     return errors
 
 
-def _str(d: dict[str, object], key: str, default: str = "") -> str:
-    val = d.get(key)
-    return val if isinstance(val, str) else default
-
-
-def _bool(d: dict[str, object], key: str, default: bool = False) -> bool:
-    val = d.get(key)
-    return val if isinstance(val, bool) else default
-
-
 def _parse_agenda_item(raw: object) -> AgendaItem:
-    item = _as_dict(raw)
+    item = _JsonObject.from_raw(raw)
     assert item is not None
-    c_dict = _as_dict(item.get("contacts")) or {}
-    emails = tuple(v for v in (_as_list(c_dict.get("emails")) or []) if isinstance(v, str))
-    phones = tuple(v for v in (_as_list(c_dict.get("phones")) or []) if isinstance(v, str))
+    c_obj = item.obj("contacts")
+    emails = tuple(v for v in (c_obj.items("emails") or [] if c_obj else []) if isinstance(v, str))
+    phones = tuple(v for v in (c_obj.items("phones") or [] if c_obj else []) if isinstance(v, str))
     badges: list[Badge] = []
-    for b_raw in _as_list(item.get("badges")) or []:
-        b = _as_dict(b_raw)
+    for b_raw in item.items("badges") or []:
+        b = _JsonObject.from_raw(b_raw)
         if b is not None:
             badges.append(
                 Badge(
-                    text=_str(b, "text"),
-                    tone=_str(b, "tone"),
-                    color=_str(b, "color"),
-                    tooltip=_str(b, "tooltip"),
+                    text=b.str_or("text"),
+                    tone=b.str_or("tone"),
+                    color=b.str_or("color"),
+                    tooltip=b.str_or("tooltip"),
                 )
             )
-    bid_raw = item.get("booking_id")
-    booking_id = cast(int, bid_raw) if _is_int(bid_raw) else None
-    sblock = _as_dict(item.get("session_block"))
+    sblock_obj = item.obj("session_block")
     return AgendaItem(
-        id=_str(item, "id"),
-        source=_str(item, "source"),
-        title=_str(item, "title"),
-        start_utc=_str(item, "start_utc"),
-        end_utc=_str(item, "end_utc"),
-        all_day=_bool(item, "all_day"),
-        meeting=_bool(item, "meeting"),
-        opaque=_bool(item, "opaque"),
-        location=_str(item, "location"),
-        url=_str(item, "url"),
-        link_kind=_str(item, "link_kind"),
-        join_url=_str(item, "join_url"),
-        web_join_url=_str(item, "web_join_url"),
-        details=_str(item, "details"),
+        id=item.str_or("id"),
+        source=item.str_or("source"),
+        title=item.str_or("title"),
+        start_utc=item.str_or("start_utc"),
+        end_utc=item.str_or("end_utc"),
+        all_day=item.bool_or("all_day"),
+        meeting=item.bool_or("meeting"),
+        opaque=item.bool_or("opaque"),
+        location=item.str_or("location"),
+        url=item.str_or("url"),
+        link_kind=item.str_or("link_kind"),
+        join_url=item.str_or("join_url"),
+        web_join_url=item.str_or("web_join_url"),
+        details=item.str_or("details"),
         contacts=Contacts(emails=emails, phones=phones),
         badges=tuple(badges),
-        visit_status=_str(item, "visit_status"),
-        instructor_name=_str(item, "instructor_name"),
-        booking_id=booking_id,
-        session_block=sblock,
+        visit_status=item.str_or("visit_status"),
+        instructor_name=item.str_or("instructor_name"),
+        booking_id=item.opt_int("booking_id"),
+        session_block=sblock_obj.data if sblock_obj is not None else None,
     )
 
 
@@ -418,91 +449,90 @@ def parse_state(raw: object) -> RemoteState:
     errors = validate_state_dict(raw)
     if errors:
         raise ProtocolError("; ".join(errors))
-    doc = _as_dict(raw)
+    doc = _JsonObject.from_raw(raw)
     assert doc is not None
-    actor_d = _as_dict(doc["actor"])
+    actor_d = doc.obj("actor")
     assert actor_d is not None
-    caps_d = _as_dict(doc["capabilities"])
+    caps_d = doc.obj("capabilities")
     assert caps_d is not None
-    agenda_d = _as_dict(doc["agenda"])
+    agenda_d = doc.obj("agenda")
     assert agenda_d is not None
 
-    cu_d = _as_dict(doc.get("client_update"))
+    cu_d = doc.obj("client_update")
     client_update = (
         ClientUpdate(
-            min_client_version=_str(cu_d, "min_client_version"),
-            recommended_client_version=_str(cu_d, "recommended_client_version"),
-            update_required=_bool(cu_d, "update_required"),
-            reason=_str(cu_d, "reason"),
-            release_url=_str(cu_d, "release_url"),
+            min_client_version=cu_d.str_or("min_client_version"),
+            recommended_client_version=cu_d.str_or("recommended_client_version"),
+            update_required=cu_d.bool_or("update_required"),
+            reason=cu_d.str_or("reason"),
+            release_url=cu_d.str_or("release_url"),
         )
         if cu_d is not None
         else None
     )
 
-    prefs_d = _as_dict(doc.get("preferences"))
+    prefs_d = doc.obj("preferences")
     preferences: Preferences | None = None
     if prefs_d is not None:
-        cz = tuple(v for v in (_as_list(prefs_d.get("clock_zones")) or []) if isinstance(v, str))
-        ar_raw = prefs_d.get("agenda_rows")
+        cz = tuple(v for v in (prefs_d.items("clock_zones") or []) if isinstance(v, str))
         preferences = Preferences(
-            tz=_str(prefs_d, "tz"),
-            accent_color=_str(prefs_d, "accent_color"),
-            theme_mode=_str(prefs_d, "theme_mode"),
+            tz=prefs_d.str_or("tz"),
+            accent_color=prefs_d.str_or("accent_color"),
+            theme_mode=prefs_d.str_or("theme_mode"),
             clock_zones=cz,
-            agenda_rows=cast(int, ar_raw) if _is_int(ar_raw) else 0,
+            agenda_rows=prefs_d.int_or("agenda_rows"),
         )
 
-    free_until = agenda_d.get("free_until_utc")
+    free_until = agenda_d.field("free_until_utc")
     agenda = AgendaState(
-        source_status=_str(agenda_d, "source_status"),
-        source_detail=_str(agenda_d, "source_detail"),
+        source_status=agenda_d.str_or("source_status"),
+        source_detail=agenda_d.str_or("source_detail"),
         free_until_utc=free_until if isinstance(free_until, str) else None,
-        events=tuple(_parse_agenda_item(e) for e in (_as_list(agenda_d.get("events")) or [])),
-        tomorrow=tuple(_parse_agenda_item(e) for e in (_as_list(agenda_d.get("tomorrow")) or [])),
+        events=tuple(_parse_agenda_item(e) for e in (agenda_d.items("events") or [])),
+        tomorrow=tuple(_parse_agenda_item(e) for e in (agenda_d.items("tomorrow") or [])),
     )
 
     alerts: list[AlertItem] = []
-    for a_raw in _as_list(doc.get("alerts")) or []:
-        a = _as_dict(a_raw)
+    for a_raw in doc.items("alerts") or []:
+        a = _JsonObject.from_raw(a_raw)
         if a is not None:
             alerts.append(
                 AlertItem(
-                    id=_str(a, "id"),
-                    severity=_str(a, "severity"),
-                    label=_str(a, "label"),
-                    tooltip=_str(a, "tooltip"),
-                    action_url=_str(a, "action_url"),
-                    sticky=_bool(a, "sticky"),
+                    id=a.str_or("id"),
+                    severity=a.str_or("severity"),
+                    label=a.str_or("label"),
+                    tooltip=a.str_or("tooltip"),
+                    action_url=a.str_or("action_url"),
+                    sticky=a.bool_or("sticky"),
                 )
             )
 
-    sections = _as_dict(doc.get("sections")) or {}
+    sections_obj = doc.obj("sections")
     return RemoteState(
-        protocol=_str(doc, "protocol"),
-        schema_version=_str(doc, "schema_version"),
-        version=_str(doc, "version"),
-        generated_at=_str(doc, "generated_at"),
-        server_now_utc=_str(doc, "server_now_utc"),
-        ttl_seconds=cast(int, doc["ttl_seconds"]),
+        protocol=doc.str_or("protocol"),
+        schema_version=doc.str_or("schema_version"),
+        version=doc.str_or("version"),
+        generated_at=doc.str_or("generated_at"),
+        server_now_utc=doc.str_or("server_now_utc"),
+        ttl_seconds=doc.int_or("ttl_seconds"),
         actor=Actor(
-            role=_str(actor_d, "role"),
-            slug=_str(actor_d, "slug"),
-            display_name=_str(actor_d, "display_name"),
-            tz=_str(actor_d, "tz"),
-            accent_color=_str(actor_d, "accent_color"),
+            role=actor_d.str_or("role"),
+            slug=actor_d.str_or("slug"),
+            display_name=actor_d.str_or("display_name"),
+            tz=actor_d.str_or("tz"),
+            accent_color=actor_d.str_or("accent_color"),
         ),
         capabilities=Capabilities(
-            agenda=_bool(caps_d, "agenda", True),
-            alerts=_bool(caps_d, "alerts", True),
-            deadlines=_bool(caps_d, "deadlines", False),
-            tasks=_bool(caps_d, "tasks", False),
+            agenda=caps_d.bool_or("agenda", True),
+            alerts=caps_d.bool_or("alerts", True),
+            deadlines=caps_d.bool_or("deadlines", False),
+            tasks=caps_d.bool_or("tasks", False),
         ),
         agenda=agenda,
         alerts=tuple(alerts),
         client_update=client_update,
         preferences=preferences,
-        sections=sections,
+        sections=sections_obj.data if sections_obj is not None else {},
     )
 
 
@@ -515,11 +545,11 @@ def parse_state_json(raw_json: str) -> RemoteState:
     return parse_state(loaded)
 
 
-def parse_semver(version: str) -> tuple[int, int, int] | None:
+def parse_semver(version: str) -> Semver | None:
     m = _SEMVER_RE.fullmatch(version.strip())
     if not m:
         return None
-    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+    return Semver(int(m.group(1)), int(m.group(2)), int(m.group(3)))
 
 
 def schema_major(schema_version: str) -> int | None:
@@ -536,7 +566,7 @@ def check_compatibility(
     """Evaluate whether the running Talos Bar binary needs an update for this server state."""
     major = schema_major(state.schema_version)
     major_incompat = major is None or major > supported_major
-    cur = parse_semver(current_client_version) or (0, 0, 0)
+    cur = parse_semver(current_client_version) or Semver(0, 0, 0)
     cu = state.client_update
     min_ver = parse_semver(cu.min_client_version) if cu else None
     rec_ver = parse_semver(cu.recommended_client_version) if cu else None

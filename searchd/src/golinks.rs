@@ -11,6 +11,7 @@
 //! - **history** (`$XDG_STATE_HOME/talos-bar/go-history.json`, `{"name": uses}`): every go/ link
 //!   opened from the popup, so the links actually used surface and rank first.
 
+use crate::env_keys::{EnvKey, xdg_dir};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -167,19 +168,13 @@ fn save(path: &Path, history: &BTreeMap<String, u32>) -> std::io::Result<()> {
     std::fs::rename(tmp, path)
 }
 
-fn xdg_dir(var: &str, fallback: &str) -> Option<PathBuf> {
-    std::env::var_os(var)
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(fallback)))
-}
-
 pub fn default_links_path() -> Option<PathBuf> {
-    xdg_dir("XDG_CONFIG_HOME", ".config").map(|d| d.join("talos-bar").join("go-links"))
+    xdg_dir(EnvKey::XdgConfigHome, ".config").map(|d| d.join("talos-bar").join("go-links"))
 }
 
 pub fn default_history_path() -> Option<PathBuf> {
-    xdg_dir("XDG_STATE_HOME", ".local/state").map(|d| d.join("talos-bar").join("go-history.json"))
+    xdg_dir(EnvKey::XdgStateHome, ".local/state")
+        .map(|d| d.join("talos-bar").join("go-history.json"))
 }
 
 #[cfg(test)]

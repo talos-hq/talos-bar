@@ -41,30 +41,30 @@ def commits(s: Store) -> int:
 
 
 @pytest.mark.parametrize(
-    ("ahead", "stage"),
+    ("ahead", "expected_stage"),
     [
-        (timedelta(days=9), "later"),
-        (timedelta(days=6), "week"),
-        (timedelta(hours=71), "soon"),
-        (timedelta(minutes=110), "urgent"),
+        (timedelta(days=9), model.Stage.LATER),
+        (timedelta(days=6), model.Stage.WEEK),
+        (timedelta(hours=71), model.Stage.SOON),
+        (timedelta(minutes=110), model.Stage.URGENT),
     ],
 )
-def test_stage_before_start(store: Store, ahead: timedelta, stage: str) -> None:
+def test_stage_before_start(store: Store, ahead: timedelta, expected_stage: model.Stage) -> None:
     ob = store.add("File it", due=NOW + ahead, now=NOW)
-    assert model.stage(ob, NOW) == stage
+    assert model.stage(ob, NOW) is expected_stage
 
 
 def test_stage_inside_window_is_due_and_after_due_is_overdue(store: Store) -> None:
     ob = store.add(
         "Collect attestation", due=NOW + timedelta(hours=1), start=NOW - timedelta(minutes=5), now=NOW
     )
-    assert model.stage(ob, NOW) == "due"
-    assert model.stage(ob, NOW + timedelta(hours=2)) == "overdue"
+    assert model.stage(ob, NOW) is model.Stage.DUE
+    assert model.stage(ob, NOW + timedelta(hours=2)) is model.Stage.OVERDUE
 
 
 def test_without_a_start_the_last_quarter_hour_is_due(store: Store) -> None:
     ob = store.add("Pay", due=NOW + timedelta(minutes=10), now=NOW)
-    assert model.stage(ob, NOW) == "due"
+    assert model.stage(ob, NOW) is model.Stage.DUE
 
 
 def test_add_writes_a_vtodo_that_icalendar_reads_and_commits_once(store: Store) -> None:
@@ -139,7 +139,7 @@ def test_snooze_is_capped_at_three(store: Store) -> None:
     assert again.snoozes == 3
     assert again.snoozed_until == (NOW + timedelta(hours=1)).astimezone(timezone.utc)
     # A snooze quiets the nag; it does not hide that the item is late.
-    assert model.stage(again, NOW) == "overdue"
+    assert model.stage(again, NOW) is model.Stage.OVERDUE
 
 
 def test_snooze_choices(store: Store) -> None:

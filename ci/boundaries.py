@@ -97,7 +97,7 @@ def check_source_imports(
     """Violations: a package file importing outside its module's declared closure."""
     sources = package_sources(files, package, source_root)
     owner = {python_module_name(f, source_root): module_of(f) for f in sources}
-    problems = []
+    problems: list[str] = []
     for path in sources:
         mine = module_of(path)
         try:
@@ -131,7 +131,7 @@ def check_test_imports(
     A relative import in a test is rejected: tests sit outside the package, so the
     gate cannot say what it reaches.
     """
-    problems = []
+    problems: list[str] = []
     for path in tests:
         try:
             names = referenced_modules(read(path), set(owner), package)
