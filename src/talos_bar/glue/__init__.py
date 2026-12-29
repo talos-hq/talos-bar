@@ -142,7 +142,15 @@ def on_click(id: str) -> Callable[[ClickFn], ClickFn]:
 
 def run(cmd: list[str], timeout: float = 10.0) -> str:
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"{Path(cmd[0]).name} timed out") from None
     if result.returncode:

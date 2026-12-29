@@ -199,6 +199,8 @@ def _git_activity(repo: Path, today: dt.date) -> tuple[int, int, int, bool]:
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=2,
             check=False,
         )

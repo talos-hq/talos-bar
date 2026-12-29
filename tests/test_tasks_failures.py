@@ -111,6 +111,8 @@ def test_git_failure_reaches_caller_and_retry_commits(
         ["git", "-C", str(tmp_path), "status", "--porcelain"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
     )
     assert status.stdout == ""
@@ -118,6 +120,8 @@ def test_git_failure_reaches_caller_and_retry_commits(
         ["git", "-C", str(tmp_path), "show", "HEAD:TASKS.md"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
     )
     assert committed.stdout == "draft\n\n"
@@ -174,6 +178,8 @@ def test_editor_commit_leaves_unrelated_staged_work(
         ["git", "-C", str(tmp_path), "status", "--porcelain"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
     )
     assert status.stdout == "A  unrelated.txt\n"

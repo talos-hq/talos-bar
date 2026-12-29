@@ -447,7 +447,13 @@ def _write(file: Path, text: str) -> None:
 def _git(root: Path, *args: str) -> None:
     try:
         r = subprocess.run(
-            ["git", "-C", str(root), *args], capture_output=True, text=True, timeout=30, check=False
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise TasksError(1, "git", f"git {args[0]} failed: {exc}") from exc
