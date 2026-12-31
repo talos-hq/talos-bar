@@ -63,6 +63,7 @@ class ItemContent(TypedDict):
     badgeColor: str
     alert: str
     tooltip: str
+    hidden: bool
     error: bool
     plain: bool
     expandable: bool
@@ -102,6 +103,7 @@ def _blank_view(it: glue.Item) -> ItemContent:
         "badgeColor": "",
         "alert": "",
         "tooltip": "",
+        "hidden": False,
         "error": False,
         "plain": it.plain,
         "expandable": it.popup is not None,
@@ -129,6 +131,7 @@ ICON_FALLBACKS = {
     "view-calendar-agenda": "x-office-calendar",
     "view-calendar-day": "x-office-calendar",
     "view-task": "emblem-default",
+    "system-users": "avatar-default",
     "internet-services": "applications-internet",
 }
 
@@ -327,6 +330,8 @@ class Bar(QObject):
             return
         v = self._view[item_id]
         v["error"] = error
+        if error:
+            v["hidden"] = False
         if isinstance(out, dict):
             rich = cast("glue.Rich", out)
             v["text"] = rich.get("text", v["text"])
@@ -337,6 +342,7 @@ class Bar(QObject):
             v["badgeColor"] = rich.get("badge_color", "")
             v["alert"] = rich.get("alert", "")
             v["tooltip"] = rich.get("tooltip", "")
+            v["hidden"] = rich.get("hidden", False)
             token = rich.get("open_popup", "")
             previous = self._popup_tokens.get(item_id, "")
             self._popup_tokens[item_id] = token

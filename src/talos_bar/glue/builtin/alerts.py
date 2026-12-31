@@ -19,7 +19,7 @@ if remote_config.read_remote_config().configured:
     def refresh(ctx: Context) -> Output:
         st = remote_state.current_state()
         if st is None or not st.alerts:
-            return {"text": ""}
+            return {"text": "", "hidden": True}
         lead = st.alerts[0]
         sev = lead.normalized_severity
         return {

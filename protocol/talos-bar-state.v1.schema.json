@@ -130,7 +130,8 @@
         "agenda": { "type": "boolean" },
         "alerts": { "type": "boolean" },
         "deadlines": { "type": "boolean" },
-        "tasks": { "type": "boolean" }
+        "tasks": { "type": "boolean" },
+        "instructors": { "type": "boolean" }
       }
     },
     "agenda": {
@@ -165,7 +166,14 @@
     },
     "sections": {
       "type": "object",
-      "additionalProperties": true
+      "additionalProperties": true,
+      "properties": {
+        "instructors": {
+          "description": "Since 1.1, owner only: the other instructors and their sessions from owner-local midnight today through the 14th day ahead. Absent for an instructor.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/instructor_lane" }
+        }
+      }
     }
   },
   "$defs": {
@@ -244,6 +252,22 @@
         "session_block": {
           "type": ["object", "null"],
           "additionalProperties": true
+        }
+      }
+    },
+    "instructor_lane": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["slug", "display_name", "tz", "accent_color", "status", "events"],
+      "properties": {
+        "slug": { "type": "string", "minLength": 1 },
+        "display_name": { "type": "string", "minLength": 1 },
+        "tz": { "type": "string", "minLength": 1 },
+        "accent_color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "status": { "type": "string", "minLength": 1 },
+        "events": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/agenda_item" }
         }
       }
     },

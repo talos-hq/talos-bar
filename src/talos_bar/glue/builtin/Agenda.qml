@@ -13,6 +13,11 @@ Item {
     implicitWidth: list.implicitWidth
     implicitHeight: list.implicitHeight
     readonly property var agenda: parent ? parent.content : ({})
+    // The bar item this popup belongs to. The instructors item shows the same
+    // popup with `groups`: one heading and list of sessions per instructor.
+    readonly property string itemId: agenda.item_id || "agenda"
+    readonly property bool own: itemId === "agenda"
+    property var groups: []
     // The row lists change only when their rows do (talos-bar#56). Every refresh
     // (30 s, booking-feed updates, the countdown) delivers new arrays; binding the
     // Repeaters to them rebuilt every row, scrolling the list to the top and
@@ -28,15 +33,17 @@ Item {
     function rowKey(row) { return row ? row.start + "|" + row.title : ""; }
     function findRow(key) {
         if (key === "") return null;
-        const rows = root.events.concat(root.done, root.tomorrow, agenda.next ? [agenda.next] : []);
+        const rows = root.events.concat(root.done, root.tomorrow, agenda.next ? [agenda.next] : [],
+                                        ...root.groups.map(group => group.rows));
         return rows.find(row => rowKey(row) === key) || null;
     }
     function syncRows() {
-        const fresh = {events: agenda.events || [], done: agenda.done || [], tomorrow: agenda.tomorrow || []};
+        const fresh = {events: agenda.events || [], done: agenda.done || [], tomorrow: agenda.tomorrow || [],
+                       groups: agenda.groups || []};
         const flick = listScroll.contentItem;
         const y = flick ? flick.contentY : 0;
         let changed = false;
-        for (const name of ["events", "done", "tomorrow"]) {
+        for (const name of ["events", "done", "tomorrow", "groups"]) {
             if (JSON.stringify(root[name]) !== JSON.stringify(fresh[name])) {
                 root[name] = fresh[name];
                 changed = true;
@@ -52,6 +59,7 @@ Item {
         }
     }
     readonly property bool empty: !agenda.next && events.length === 0 && done.length === 0 && tomorrow.length === 0
+        && groups.length === 0
     readonly property string title: agenda.next ? agenda.next.title : (agenda.countdown || "")
 
     property bool doneOpen: false
@@ -150,22 +158,24 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
-            Image { source: "image://icon/view-calendar-agenda"; sourceSize: Qt.size(26, 26) }
+            Image { source: root.own ? "image://icon/view-calendar-agenda" : "image://icon/system-users"; sourceSize: Qt.size(26, 26) }
             ColumnLayout {
                 spacing: 0
-                Text_ { text: "Today's meetings"; font.bold: true; font.pixelSize: 18 }
+                Text_ { text: root.agenda.heading || "Today's meetings"; font.bold: true; font.pixelSize: 18 }
                 Text_ { text: root.agenda.date || "Calendar"; opacity: 0.7 }
             }
             Item { Layout.fillWidth: true }
             // Start a new Zoom meeting hosted by the signed-in user; the web
             // page hands off to the Zoom app.
             Button {
+                visible: root.own
                 text: "New Zoom Meeting"
                 icon.source: "image://icon/camera-video"
                 icon.color: "transparent"
                 onClicked: { Qt.openUrlExternally("https://zoom.us/start/videomeeting"); bar.close(); }
             }
             ToolButton {
+                visible: root.own
                 icon.source: "image://icon/view-calendar-day"
                 icon.color: "transparent"
                 ToolTip.visible: hovered
@@ -267,7 +277,7 @@ Item {
         }
 
         Text_ {
-            visible: root.events.length === 0 && root.done.length === 0
+            visible: root.own && root.events.length === 0 && root.done.length === 0
             Layout.fillWidth: true
             text: root.agenda.error || "No meetings today"
             wrapMode: Text.WordWrap
@@ -279,6 +289,7 @@ Item {
             id: listScroll
             objectName: "agendaList"
             visible: root.events.length > 0 || root.done.length > 0 || root.tomorrow.length > 0
+                || root.groups.length > 0
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(420, eventList.implicitHeight)
             contentWidth: availableWidth
@@ -320,6 +331,7 @@ Item {
                     }
                 }
                 Repeater { model: root.showDone ? root.done : []; delegate: meetingRow }
+                Repeater { model: root.groups; delegate: instructorGroup }
             }
         }
     }
@@ -373,7 +385,7 @@ Item {
                     onPressedChanged: {
                         if (!pressed) return;
                         root.pinnedRow = root.shownRow;
-                        if (bar.openId === "agenda" && !bar.popupFocus) bar.click("agenda");
+                        if (bar.openId === root.itemId && !bar.popupFocus) bar.click(root.itemId);
                         detailText.forceActiveFocus();
                     }
                 }
@@ -384,7 +396,7 @@ Item {
                     acceptedButtons: Qt.RightButton
                     onClicked: function(mouse) {
                         root.pinnedRow = root.shownRow;
-                        if (bar.openId === "agenda" && !bar.popupFocus) bar.click("agenda");
+                        if (bar.openId === root.itemId && !bar.popupFocus) bar.click(root.itemId);
                         detailText.forceActiveFocus();
                         copyMenu.link = detailText.linkAt(mouse.x, mouse.y);
                         const point = detailText.mapToItem(details, mouse.x, mouse.y);
@@ -424,6 +436,43 @@ Item {
                 TextEdit { id: rowCopy; visible: false }
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
             }
+        }
+    }
+
+    // One instructor: the name, what they are doing now, then their sessions.
+    Component {
+        id: instructorGroup
+        Column {
+            id: group
+            required property var modelData
+            width: parent ? parent.width : 0
+            spacing: 6
+            RowLayout {
+                width: group.width
+                spacing: 8
+                Rectangle {
+                    Layout.preferredWidth: 10
+                    Layout.preferredHeight: 10
+                    radius: 5
+                    color: group.modelData.live ? "#e5322d" : (group.modelData.color || Theme.highlight)
+                }
+                Text_ {
+                    Layout.fillWidth: true
+                    objectName: "instructorName"
+                    text: group.modelData.name
+                    elide: Text.ElideRight
+                    font.bold: true
+                    font.pixelSize: 16
+                }
+                Text_ {
+                    objectName: "instructorHeadline"
+                    text: group.modelData.headline
+                    font.bold: group.modelData.live
+                    opacity: group.modelData.live ? 1.0 : 0.75
+                }
+            }
+            Repeater { model: group.modelData.rows; delegate: meetingRow }
+            Item { width: 1; height: 6 }
         }
     }
 
