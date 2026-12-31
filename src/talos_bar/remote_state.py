@@ -121,11 +121,11 @@ def _parse_iso(ts: str) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
-def _format_hm(dt: datetime) -> str:
+def format_hm(dt: datetime) -> str:
     return f"{dt:%I:%M %p}".lstrip("0")
 
 
-def _format_countdown(seconds: float) -> str:
+def format_countdown(seconds: float) -> str:
     mins = max(0, round(seconds / 60.0))
     if mins < 60:
         return f"in {mins} min"
@@ -149,7 +149,7 @@ def _primary_payment(item: AgendaItem) -> tuple[str, str]:
     return label, "other"
 
 
-def _project_item(
+def project_item(
     item: AgendaItem,
     now_utc: datetime,
     actor_tz: ZoneInfo,
@@ -170,7 +170,7 @@ def _project_item(
             status = "upcoming"
         local_s = start_dt.astimezone(actor_tz)
         local_e = end_dt.astimezone(actor_tz)
-        time_str = f"{_format_hm(local_s)} - {_format_hm(local_e)}"
+        time_str = f"{format_hm(local_s)} - {format_hm(local_e)}"
     pay_label, pay_state = _primary_payment(item)
     return {
         "title": item.title,
@@ -205,13 +205,17 @@ def _belongs_to_actor(item: AgendaItem, actor: Actor) -> bool:
     return item_instructor.casefold() == actor_name.casefold()
 
 
+def actor_zone(state: RemoteState) -> ZoneInfo:
+    try:
+        return ZoneInfo(state.actor.tz)
+    except Exception:
+        return ZoneInfo("America/Los_Angeles")
+
+
 def project_agenda(state: RemoteState, now_utc: datetime | None = None) -> ProjectedAgenda:
     """Project a server-normalized RemoteState into bar-ready Agenda with local countdowns."""
     now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    try:
-        actor_tz = ZoneInfo(state.actor.tz)
-    except Exception:
-        actor_tz = ZoneInfo("America/Los_Angeles")
+    actor_tz = actor_zone(state)
     local_now = now.astimezone(actor_tz)
     date_label = f"{local_now:%A, %b} {local_now.day}"
 
@@ -220,14 +224,14 @@ def project_agenda(state: RemoteState, now_utc: datetime | None = None) -> Proje
     for item in state.agenda.events:
         if not _belongs_to_actor(item, state.actor):
             continue
-        row = _project_item(item, now, actor_tz, is_tomorrow=False)
+        row = project_item(item, now, actor_tz, is_tomorrow=False)
         if row["status"] == "past":
             done.append(row)
         else:
             events.append(row)
 
     tomorrow = [
-        _project_item(item, now, actor_tz, is_tomorrow=True)
+        project_item(item, now, actor_tz, is_tomorrow=True)
         for item in state.agenda.tomorrow
         if _belongs_to_actor(item, state.actor)
     ]
@@ -249,12 +253,12 @@ def project_agenda(state: RemoteState, now_utc: datetime | None = None) -> Proje
     if current is not None:
         if following is not None:
             f_start = datetime.fromtimestamp(following["start"], tz=actor_tz)
-            next_hour_label = f"Next 1h: booked at {_format_hm(f_start)}"
+            next_hour_label = f"Next 1h: booked at {format_hm(f_start)}"
         else:
             next_hour_label = "Next 1h: free"
     elif nxt is not None:
         gap = nxt["start"] - now.timestamp()
-        countdown = _format_countdown(gap)
+        countdown = format_countdown(gap)
         if gap >= 3600:
             free_label = "Nothing scheduled for 1 hour"
     else:

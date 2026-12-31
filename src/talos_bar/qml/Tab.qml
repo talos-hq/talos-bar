@@ -14,6 +14,9 @@ Item {
     readonly property string alert: model.alert || ""
     readonly property color alertColor: alert === "due" || alert === "overdue" ? Theme.negative : Theme.neutral
 
+    // An item with nothing to show takes no room, instead of an empty pill.
+    visible: !model.hidden
+
     implicitWidth: (model.plain ? content.implicitWidth + 12 : Math.max(64, content.implicitWidth + 22))
     implicitHeight: Theme.barHeight
 

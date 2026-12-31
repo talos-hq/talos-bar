@@ -88,6 +88,7 @@ tests = [
   "tests/test_glue.py",
   "tests/test_glue_alert.py",
   "tests/test_hover.py",
+  "tests/test_instructors.py",
   "tests/test_protocol_v1.py",
   "tests/test_remote_config.py",
   "tests/test_remote_state_v1.py",

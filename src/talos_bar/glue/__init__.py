@@ -33,6 +33,7 @@ class Rich(TypedDict, total=False):
     badge: str  # a short pill after the text ("$Paid"), drawn in badge_color
     badge_color: str
     tooltip: str
+    hidden: bool  # nothing to show: the item takes no room on the bar
     # How loudly the cell asks for attention: "" (normal), "soon" (amber),
     # "urgent" (amber, pulsing), "due" (red, pulsing) or "overdue" (solid red).
     alert: str

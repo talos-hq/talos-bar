@@ -11,6 +11,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import Enum
 from pathlib import Path
 from typing import TypeGuard, cast
 
@@ -137,6 +138,45 @@ class AlertItem:
     @property
     def normalized_severity(self) -> str:
         return self.severity if self.severity in _KNOWN_SEVERITIES else "info"
+
+
+class LaneStatus(Enum):
+    """Whether an instructor takes bookings; a status this client doesn't know is OTHER."""
+
+    ACTIVE = "active"
+    COMPLIANCE_PAUSED = "compliance_paused"
+    OTHER = ""
+
+    @classmethod
+    def parse(cls, raw: str) -> LaneStatus:
+        try:
+            return cls(raw)
+        except ValueError:
+            return cls.OTHER
+
+
+class ActorRole(Enum):
+    OWNER = "owner"
+    INSTRUCTOR = "instructor"
+
+    @classmethod
+    def parse(cls, raw: str) -> ActorRole:
+        """An unknown role gets the lesser one."""
+        try:
+            return cls(raw)
+        except ValueError:
+            return cls.INSTRUCTOR
+
+
+@dataclass(frozen=True, slots=True)
+class InstructorLane:
+    """Another instructor and their sessions (`sections.instructors`, schema 1.1)."""
+
+    slug: str
+    display_name: str
+    status: LaneStatus
+    accent_color: str
+    events: tuple[AgendaItem, ...] = ()
 
 
 def _empty_sections() -> Mapping[str, object]:  # pyrighter: edge
@@ -534,6 +574,35 @@ def parse_state(raw: object) -> RemoteState:
         preferences=preferences,
         sections=sections_obj.data if sections_obj is not None else {},
     )
+
+
+def instructor_lanes(state: RemoteState) -> tuple[InstructorLane, ...]:
+    """The other instructors, for the owner only; a malformed lane or session is skipped."""
+    if ActorRole.parse(state.actor.role) is not ActorRole.OWNER:
+        return ()
+    lanes: list[InstructorLane] = []
+    for raw in _JsonObject(state.sections).items("instructors") or []:
+        lane = _JsonObject.from_raw(raw)
+        name = lane.str_or("display_name").strip() if lane is not None else ""
+        if lane is None or not name:
+            continue
+        events: list[AgendaItem] = []
+        for entry in lane.items("events") or []:
+            errors: list[str] = []
+            _validate_agenda_item(entry, "event", errors)
+            if not errors:
+                events.append(_parse_agenda_item(entry))
+        color = lane.str_or("accent_color")
+        lanes.append(
+            InstructorLane(
+                slug=lane.str_or("slug") or name,
+                display_name=name,
+                status=LaneStatus.parse(lane.str_or("status")),
+                accent_color=color if _HEX_COLOR_RE.fullmatch(color) else "",
+                events=tuple(events),
+            )
+        )
+    return tuple(lanes)
 
 
 def parse_state_json(raw_json: str) -> RemoteState:
