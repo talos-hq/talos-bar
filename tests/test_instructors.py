@@ -63,6 +63,10 @@ def test_groups_put_sessions_under_their_instructor_in_the_owners_zone() -> None
     assert bea["rows"][0]["time"] == "Sat, Dec 26 · 10:00 AM - 11:00 AM"
     assert bea["rows"][0]["payment_label"] == "unpaid"
 
+    evening = NOW + timedelta(hours=4)
+    aaron = instructor_lanes.groups(instructor_lanes.views(load(), evening), evening)[0]
+    assert aaron["headline"] == "Done for today · next Tomorrow 11:00 AM"
+
     during = NOW + timedelta(hours=2)
     live = instructor_lanes.groups(instructor_lanes.views(load(), during), during)[0]
     assert live["live"]

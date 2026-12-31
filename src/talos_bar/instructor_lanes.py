@@ -38,6 +38,7 @@ class LaneView:
     rows: tuple[ProjectedRow, ...]
     live_until: datetime | None
     next_start: datetime | None
+    finished_today: bool
 
     @property
     def first_name(self) -> str:
@@ -78,7 +79,10 @@ def _view(lane: InstructorLane, now: datetime, zone: ZoneInfo) -> LaneView:
             live_until = max(live_until, end) if live_until is not None else end
         elif next_start is None:
             next_start = start
-    return LaneView(lane, (*ahead, *past), live_until, next_start)
+    finished_today = any(
+        datetime.fromtimestamp(row["end"], tz=zone).date() == local_now.date() for row in past
+    )
+    return LaneView(lane, (*ahead, *past), live_until, next_start, finished_today)
 
 
 def views(state: RemoteState, now_utc: datetime | None = None) -> tuple[LaneView, ...]:
@@ -121,12 +125,13 @@ def bar_text(lanes: tuple[LaneView, ...], now: datetime) -> str:
 def _headline(view: LaneView, now: datetime) -> str:
     if view.live_until is not None:
         return f"On call until {format_hm(view.live_until)}"
+    worked = view.finished_today
     if view.next_start is None:
-        return "No sessions booked"
+        return "Done for today" if worked else "No sessions booked"
     wait = (view.next_start - now).total_seconds()
     if view.next_start.date() == now.astimezone(view.next_start.tzinfo).date():
         return f"Next at {format_hm(view.next_start)} · {format_countdown(wait)}"
-    return f"Free today · next {_when(view.next_start, now)}"
+    return f"{'Done for' if worked else 'Free'} today · next {_when(view.next_start, now)}"
 
 
 def _name(lane: InstructorLane) -> str:
