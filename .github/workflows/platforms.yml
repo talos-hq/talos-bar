@@ -3,12 +3,17 @@
 # transport (a named pipe on Windows, a Unix socket on macOS), and find installed apps through
 # kernal-api's catalog (Start Menu shortcuts, .app bundles). The client tests drive the popup's
 # QLocalSocket side against a stand-in daemon on the same transport.
+#
+# macOS and Windows runners are nightly and release only (forge-ci/ci.yml GEN-050): never add
+# a pull_request, merge_group or branch-push trigger. To check a branch that changes platform
+# code, dispatch it: gh workflow run platforms.yml --ref <branch>
 name: platforms
 
 on:
-  pull_request:
+  schedule:
+    - cron: "23 9 * * *" # nightly
   push:
-    branches: [main]
+    tags: ["v*"] # release
   workflow_dispatch:
 
 permissions:
