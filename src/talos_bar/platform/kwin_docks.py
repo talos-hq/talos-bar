@@ -69,10 +69,10 @@ class KWinDocks(QObject):
         if reply.type() == QDBusMessage.MessageType.ErrorMessage or not isinstance(number, int) or number < 0:
             self._complain(f"KWin did not load the script: {reply.errorMessage() or number}")
             return
-        script = QDBusInterface(
-            "org.kde.KWin", f"/Scripting/Script{number}", "org.kde.kwin.Script", self._bus
-        )
-        script.asyncCall("run")
+        # Not /Scripting/Script<number>.run: KWin numbers a script by how many are loaded, so
+        # after an unload two share a number and that runs the other one. This runs every
+        # script that is not running yet, as KWin itself does at startup.
+        scripting.asyncCall("start")
 
     @Slot(str)
     def update(self, payload: str) -> None:
