@@ -167,6 +167,27 @@ pub struct AgendaItem {
     pub session_block: Option<serde_json::Value>,
 }
 
+/// Whether an instructor takes bookings; a status this client doesn't know is `Other`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LaneStatus {
+    Active,
+    CompliancePaused,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+/// Another instructor and their sessions (`sections.instructors`, schema 1.1).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InstructorLane {
+    pub display_name: String,
+    pub status: LaneStatus,
+    /// `#rrggbb`, or empty when the server's value is not one.
+    pub accent_color: String,
+    pub events: Vec<AgendaItem>,
+}
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceStatus {
@@ -315,6 +336,101 @@ pub fn parse_state(raw: &str) -> Result<RemoteState, String> {
     Ok(state)
 }
 
+/// An agenda item that has every field the schema requires, else `None`. The structs default a
+/// missing field, which would turn a broken session into one at the current time.
+fn strict_agenda_item(raw: &serde_json::Value) -> Option<AgendaItem> {
+    const REQUIRED: [&str; 17] = [
+        "id",
+        "source",
+        "title",
+        "start_utc",
+        "end_utc",
+        "all_day",
+        "meeting",
+        "opaque",
+        "location",
+        "url",
+        "link_kind",
+        "join_url",
+        "web_join_url",
+        "details",
+        "visit_status",
+        "instructor_name",
+        "badges",
+    ];
+    let contacts = raw.get("contacts")?;
+    let whole = REQUIRED.iter().all(|key| raw.get(key).is_some())
+        && ["emails", "phones"]
+            .iter()
+            .all(|key| contacts.get(key).is_some())
+        && raw
+            .get("session_block")
+            .is_none_or(|block| block.is_null() || block.is_object());
+    if !whole {
+        return None;
+    }
+    let filled = |badge: &serde_json::Value, key: &str| {
+        badge
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|text| !text.is_empty())
+    };
+    let badges = raw.get("badges")?.as_array()?;
+    if !badges
+        .iter()
+        .all(|badge| filled(badge, "text") && filled(badge, "tone"))
+    {
+        return None;
+    }
+    let item = AgendaItem::deserialize(raw).ok()?;
+    let timed = [&item.start_utc, &item.end_utc]
+        .iter()
+        .all(|at| chrono::DateTime::parse_from_rfc3339(at).is_ok());
+    (timed && !item.id.is_empty() && !item.title.is_empty() && item.source != AgendaSource::Unknown)
+        .then_some(item)
+}
+
+/// The other instructors, for the owner only; a malformed lane or session is skipped.
+pub fn instructor_lanes(state: &RemoteState) -> Vec<InstructorLane> {
+    if state.actor.role != ActorRole::Owner {
+        return Vec::new();
+    }
+    let list = |raw: Option<&serde_json::Value>| {
+        raw.and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    list(state.sections.get("instructors"))
+        .iter()
+        .filter_map(|lane| {
+            let text = |key: &str| {
+                lane.get(key)
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned()
+            };
+            let (display_name, color) = (text("display_name"), text("accent_color"));
+            (!display_name.is_empty()).then(|| InstructorLane {
+                display_name,
+                status: lane
+                    .get("status")
+                    .and_then(|raw| LaneStatus::deserialize(raw).ok())
+                    .unwrap_or_default(),
+                accent_color: if is_hex_color(&color) {
+                    color
+                } else {
+                    String::new()
+                },
+                events: list(lane.get("events"))
+                    .iter()
+                    .filter_map(strict_agenda_item)
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
 pub fn check_compatibility(state: &RemoteState, current_client_version: &str) -> Compatibility {
     let major_incompatible =
         schema_major(&state.schema_version).is_none_or(|m| m > SUPPORTED_MAJOR);
@@ -366,7 +482,11 @@ pub fn check_compatibility(state: &RemoteState, current_client_version: &str) ->
 mod tests {
     use super::*;
 
-    const FIXTURES: [(&str, &str); 5] = [
+    const FIXTURES: [(&str, &str); 6] = [
+        (
+            "owner_with_instructors",
+            include_str!("../../protocol/fixtures/owner_with_instructors.json"),
+        ),
         (
             "owner_full",
             include_str!("../../protocol/fixtures/owner_full.json"),

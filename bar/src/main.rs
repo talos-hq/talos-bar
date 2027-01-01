@@ -9,6 +9,7 @@ mod config;
 mod disk;
 mod env_keys;
 mod feeds;
+mod instructors;
 mod launch;
 mod layout;
 mod panel;
@@ -43,7 +44,7 @@ struct Args {
 
 fn usage() -> ! {
     eprintln!(
-        "usage: talos-bar-rs [--endpoint E] [--config PATH] [--no-tray] [--screenshot PNG [--panel tasks|agenda|world|disk]]"
+        "usage: talos-bar-rs [--endpoint E] [--config PATH] [--no-tray] [--screenshot PNG [--panel tasks|agenda|instructors|world|disk]]"
     );
     std::process::exit(2);
 }
@@ -67,6 +68,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Option<Args> {
                 parsed.panel = Some(match args.next()?.as_str() {
                     "tasks" => view::Kind::Tasks,
                     "agenda" => view::Kind::Agenda,
+                    "instructors" => view::Kind::Instructors,
                     "world" => view::Kind::World,
                     "disk" => view::Kind::Disk,
                     _ => return None,
@@ -135,7 +137,7 @@ fn panel_shot(
 ) -> Result<(PanelShot, WindowOptions), String> {
     match kind {
         view::Kind::Tasks => bar.feeds.tasks.refresh(),
-        view::Kind::Agenda => bar.feeds.agenda.refresh(),
+        view::Kind::Agenda | view::Kind::Instructors => bar.feeds.agenda.refresh(),
         view::Kind::World | view::Kind::Screens | view::Kind::Disk => {}
     }
     let deadline = std::time::Instant::now() + feeds::TIMEOUT;
@@ -308,6 +310,10 @@ mod tests {
         assert_eq!(
             args(&["--panel", "agenda"]).and_then(|a| a.panel),
             Some(view::Kind::Agenda)
+        );
+        assert_eq!(
+            args(&["--panel", "instructors"]).and_then(|a| a.panel),
+            Some(view::Kind::Instructors)
         );
         assert!(args(&["--panel", "clock"]).is_none());
         assert!(args(&["--config"]).is_none());

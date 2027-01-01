@@ -1,10 +1,11 @@
-//! The bar's per-frame UI: [talos | search | tasks]  ·  [local clock date · zones]  ·  [status],
-//! plus the drop-down panel under the tasks cell or the clock.
+//! The bar's per-frame UI: [talos | search | tasks]  ·  [local clock date · zones]  ·  [status |
+//! other instructors], plus the drop-down panel under the cell that was clicked.
 
 use crate::clock::{self, Cell};
 use crate::config::Config;
 use crate::disk::{self, Pressure, Scanner};
 use crate::feeds::{Cli, Feed, Job};
+use crate::instructors::{Chip, LIVE};
 use crate::launch::Launcher;
 use crate::layout;
 use crate::panel::{self, Act, Agenda, Change, Editor, Line, Meeting, TaskLine, TaskList};
@@ -32,6 +33,8 @@ pub const SCREENS_WIDTH: f32 = 300.0;
 pub const DISK_WIDTH: f32 = 560.0;
 /// The widest the agenda cell grows; a long title is cut with `…` before this.
 pub const AGENDA_CELL_MAX: f32 = 300.0;
+/// The widest the instructors cell's text grows; a long name is cut with `…` before this.
+const CHIP_MAX: f32 = 240.0;
 /// Kept free before the status label (logical px), so rounding never clips it.
 const AGENDA_SLACK: f32 = 12.0;
 /// How often the agenda cell re-runs the calendar script without a click (the Qt item: 30 s).
@@ -43,6 +46,8 @@ const LOADING_POLL: Duration = Duration::from_millis(150);
 pub enum Kind {
     Tasks,
     Agenda,
+    /// The other instructors' sessions, under the rightmost cell.
+    Instructors,
     /// The world-clock table, under the date.
     World,
     /// The right-click menu: which output the bar is on.
@@ -55,7 +60,7 @@ impl Kind {
     pub fn width(self) -> f32 {
         match self {
             Self::Tasks => TASKS_WIDTH,
-            Self::Agenda => AGENDA_WIDTH,
+            Self::Agenda | Self::Instructors => AGENDA_WIDTH,
             Self::World => WORLD_WIDTH,
             Self::Screens => SCREENS_WIDTH,
             Self::Disk => DISK_WIDTH,
@@ -190,6 +195,8 @@ pub struct Bar {
     pub laid_out: Option<(usize, usize)>,
     /// The agenda cell's text as last drawn (after truncation), if shown.
     pub agenda_shown: Option<String>,
+    /// The instructors cell as last drawn, and its left edge.
+    pub instructors_shown: Option<(Chip, f32)>,
     /// The bookings cache's mtime the agenda last ran against.
     bookings_seen: Option<std::time::SystemTime>,
     /// `[bar] width = "fit"`: the dock length last asked for.
@@ -203,6 +210,8 @@ pub struct Bar {
     file_base: Option<String>,
     /// The disk panel's scan, kept across frames so reopening does not rescan.
     pub disk: Scanner,
+    /// The disk cell shows from this percentage used (`TALOS_BAR_DISK_THRESHOLD`).
+    disk_threshold: u8,
     /// The last `statvfs` reading (one syscall, retaken every frame).
     pub pressure: Option<Pressure>,
     /// Actions from the desktop's tray item (`tray`), if one registered.
@@ -333,6 +342,7 @@ impl Bar {
             now: None,
             laid_out: None,
             agenda_shown: None,
+            instructors_shown: None,
             bookings_seen: None,
             fit_asked: None,
             edge_seen: 0.0,
@@ -352,6 +362,7 @@ impl Bar {
             moving: None,
             disk: Scanner::default(),
             pressure: None,
+            disk_threshold: disk::threshold(),
         }
     }
 
@@ -392,6 +403,18 @@ impl Bar {
                     ),
                     Some(Err(err)) => panel::status_lines("Today's meetings", loading, Some(err)),
                     None => panel::status_lines("Today's meetings", loading, None),
+                };
+                (lines, loading)
+            }
+            Kind::Instructors => {
+                let (value, loading) = self.feeds.agenda.get();
+                let now = self.now.unwrap_or_else(Utc::now);
+                let lines = match &value {
+                    Some(Ok(agenda)) => {
+                        panel::instructor_lines(&agenda.others, now, self.selected.as_ref())
+                    }
+                    Some(Err(err)) => panel::status_lines("Other instructors", loading, Some(err)),
+                    None => panel::status_lines("Other instructors", loading, None),
                 };
                 (lines, loading)
             }
@@ -619,7 +642,7 @@ impl Bar {
             // Refresh on open, as the Qt popups do.
             match kind {
                 Kind::Tasks => self.feeds.tasks.refresh(),
-                Kind::Agenda => self.feeds.agenda.refresh(),
+                Kind::Agenda | Kind::Instructors => self.feeds.agenda.refresh(),
                 Kind::World | Kind::Screens | Kind::Disk => {}
             }
         }
@@ -656,13 +679,17 @@ impl App for Bar {
             self.feeds.agenda.refresh();
         }
         self.feeds.agenda.refresh_if_older(AGENDA_REFRESH);
-        let agenda = panel::agenda_cell(self.feeds.agenda.get().0.as_ref());
+        let feed = self.feeds.agenda.get().0;
+        let agenda = panel::agenda_cell(feed.as_ref());
         let fit = self.config.bar.fit;
         let labels = clock::Labels {
             short: self.config.clock.short,
             explicit: &self.config.clock.labels,
         };
         let now = self.now.unwrap_or_else(Utc::now);
+        let chip = feed
+            .and_then(Result::ok)
+            .and_then(|agenda| agenda.others.chip(now));
         let world = clock::world(
             now,
             self.local,
@@ -681,7 +708,9 @@ impl App for Bar {
         // One statvfs per frame: the tab exists only above the threshold, so
         // the bar says nothing about a disk that still has room.
         self.pressure = Pressure::read(&disk::root()).ok();
-        let disk_cell = self.pressure.and_then(|p| disk::cell(p, disk::threshold()));
+        let disk_cell = self
+            .pressure
+            .and_then(|p| disk::cell(p, self.disk_threshold));
         let tasks = panel::tasks_cell(self.feeds.tasks.get().0.as_ref());
         let (size, spacing) = (self.text_size, self.spacing);
         let (time, date) = (world.local.time.clone(), world.date.clone());
@@ -693,6 +722,7 @@ impl App for Bar {
         let mut cells = (0.0, 0.0, 0.0);
         let mut content = 0.0;
         let mut agenda_shown = None;
+        let mut instructors_shown = None;
         let mut edge = self.edge_seen;
         frame.horizontal(|row| {
             // The real surface width, not `[bar] width`: the compositor sizes a dock.
@@ -715,8 +745,17 @@ impl App for Bar {
             let left = full - row.available_width();
             let measure = |text: &str| layout::item(row.text_width(text, size), spacing);
             let zone_widths: Vec<f32> = zone_texts.iter().map(|t| measure(t)).collect();
+            // The instructors cell is never dropped: the agenda cell, then zones, make room.
+            let chip = chip.and_then(|chip| {
+                let text = layout::truncate(&chip.text, CHIP_MAX, |t| row.text_width(t, size))?;
+                Some(Chip { text, ..chip })
+            });
+            let chip_width = chip.as_ref().map_or(0.0, |chip| {
+                let dot = if chip.live { measure(panel::DOT) } else { 0.0 };
+                spacing + dot + row.text_width(&chip.text, size) + BUTTON_PAD
+            });
             // The last item has no spacing after it.
-            let right = row.text_width(&status, size);
+            let right = row.text_width(&status, size) + chip_width;
             // Two buttons: the time (agenda) and the date (world clock).
             let centre = measure(&time) + measure(&date) + 2.0 * BUTTON_PAD;
             // The agenda cell only gets what the clock zones leave: lay out without it, then
@@ -778,9 +817,20 @@ impl App for Bar {
             }
             agenda_shown = agenda_text;
             row.label(&status);
+            if let Some(chip) = chip {
+                if chip.live {
+                    panel::dot(row, Some(LIVE));
+                }
+                let chip_x = x(row);
+                if row.button(&chip.text) {
+                    clicked = Some((Kind::Instructors, chip_x));
+                }
+                instructors_shown = Some((chip, chip_x));
+            }
         });
         self.laid_out = Some((shown, zone_texts.len()));
         self.agenda_shown = agenda_shown;
+        self.instructors_shown = instructors_shown;
         self.edge_seen = edge;
         if fit {
             // The frame's margin on both sides, rounded up so the last label never wraps.
@@ -973,14 +1023,17 @@ mod tests {
     }
 
     fn bar(config: Config, feeds: Feeds) -> Bar {
-        Bar::new(
+        let mut bar = Bar::new(
             config,
             Tz::America__Los_Angeles,
             Arc::new(Mutex::new(Status::Up { subscribers: 0 })),
             Theme::default(),
             Box::new(|| {}),
             feeds,
-        )
+        );
+        // Never the disk cell: these layouts must not depend on how full the test host is.
+        bar.disk_threshold = u8::MAX;
+        bar
     }
 
     /// The default config at the default width lays out every zone, in the widest state the
@@ -1064,6 +1117,63 @@ mod tests {
             cell.starts_with("10:00 AM · Quarterly") && cell.ends_with('…'),
             "{cell}"
         );
+    }
+
+    const INSTRUCTORS: &str = include_str!("../../protocol/fixtures/owner_with_instructors.json");
+
+    /// A bar `width` px wide at `now` with the server state `raw`, after one frame.
+    fn drawn(raw: &'static str, now: &str, width: f32) -> Bar {
+        let mut feeds = feeds("{}", no_cli());
+        feeds.agenda = Feed::new(Arc::new(move || Ok(raw.to_owned())), panel::parse_agenda);
+        let mut bar = bar(Config::default(), feeds);
+        bar.feeds.agenda.refresh();
+        let _ = wait(|| bar.feeds.agenda.get().0);
+        bar.now = Some(now.parse().expect("time"));
+        let options = WindowOptions::new("talos-bar").size(width, crate::THICKNESS);
+        let _ = gfx::snapshot(&options, &mut bar);
+        bar
+    }
+
+    #[test]
+    fn the_instructors_cell_ends_the_bar_at_every_width() {
+        for width in [1280.0, 1920.0, 2560.0] {
+            let bar = drawn(INSTRUCTORS, "2026-12-23T19:30:00Z", width);
+            let (chip, x) = bar.instructors_shown.expect("the cell");
+            assert_eq!((chip.text.as_str(), chip.live), ("Aaron: on call", true));
+            // Its button reaches the margin: nothing is right of it, and it is not cut off.
+            assert!(x > width - 200.0 && x < width - 40.0, "{width}: x={x}");
+        }
+        let bar = drawn(INSTRUCTORS, "2026-12-23T17:30:00Z", 1920.0);
+        let (chip, _) = bar.instructors_shown.expect("the cell");
+        assert_eq!((chip.text.as_str(), chip.live), ("Aaron: 11:00 AM", false));
+    }
+
+    #[test]
+    fn an_older_server_or_an_instructor_gets_no_instructors_cell() {
+        for raw in [
+            include_str!("../../protocol/fixtures/owner_full.json"),
+            include_str!("../../protocol/fixtures/instructor_aaron_split_billing.json"),
+        ] {
+            let bar = drawn(raw, "2026-12-23T17:30:00Z", 1920.0);
+            assert_eq!(bar.instructors_shown, None);
+        }
+    }
+
+    #[test]
+    fn the_instructors_panel_opens_and_selects_a_session() {
+        let mut bar = drawn(INSTRUCTORS, "2026-12-23T17:30:00Z", 1920.0);
+        bar.open_kind(Kind::Instructors, 1700.0);
+        let (lines, _) = bar.panel_lines(Kind::Instructors);
+        let act = lines.iter().find_map(|l| match l {
+            Line::Row { act, .. } => act.clone(),
+            _ => None,
+        });
+        bar.act(act.expect("a session"));
+        assert!(bar.open.is_some(), "selecting keeps the panel open");
+        let (lines, _) = bar.panel_lines(Kind::Instructors);
+        assert!(lines.contains(&Line::Heading(
+            "AI Bootcamp with Aaron — Eli Stone".to_owned()
+        )));
     }
 
     const LIST: &str = r#"{"open": 1, "top": [{"text": "ship it", "check": false}, {"text": "note", "check": null}]}"#;
