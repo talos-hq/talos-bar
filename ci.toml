@@ -85,6 +85,7 @@ tests = [
   "tests/test_deadlines_notify.py",
   "tests/test_agenda_copy.py",
   "tests/test_bar_layout.py",
+  "tests/test_kwin_docks.py",
   "tests/test_agenda_refresh.py",
   "tests/test_glue.py",
   "tests/test_glue_alert.py",
