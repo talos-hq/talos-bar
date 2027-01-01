@@ -46,12 +46,12 @@ paths = ["pyproject.toml", "uv.lock"]
 deps = ["pyenv", "protocol"]
 paths = ["src/**", "tests/**", ".pyrighter/**"]
 
-# Read by no lane: the Windows and macOS workflow, Nix packaging, docs, and two
-# stray tracked files (`result`, `x`).
+# Read by no lane: the Windows and macOS workflow, Nix packaging, docs, the on-demand
+# desktop sessions in desktops/, and two stray tracked files (`result`, `x`).
 [modules.repo]
 deps = []
 paths = [
-  "README.md", "LICENSE", "docs/**", ".github/**", ".gitignore",
+  "README.md", "LICENSE", "docs/**", "desktops/**", ".github/**", ".gitignore",
   "flake.nix", "flake.lock", "result", "x",
 ]
 
@@ -84,11 +84,13 @@ tests = [
   "tests/test_deadlines_import.py",
   "tests/test_deadlines_notify.py",
   "tests/test_agenda_copy.py",
+  "tests/test_bar_layout.py",
   "tests/test_agenda_refresh.py",
   "tests/test_glue.py",
   "tests/test_glue_alert.py",
   "tests/test_hover.py",
   "tests/test_instructors.py",
+  "tests/test_placement.py",
   "tests/test_protocol_v1.py",
   "tests/test_remote_config.py",
   "tests/test_remote_state_v1.py",

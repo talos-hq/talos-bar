@@ -18,6 +18,7 @@ from PySide6.QtTest import QTest
 
 from talos_bar import glue
 from talos_bar.app import QML_DIR, Bar, IconProvider
+from talos_bar.bar_layout import BarLayout
 
 UI = tuple[QGuiApplication, Bar, QQuickWindow]
 
@@ -53,7 +54,9 @@ def tasks_popup(ctx): return {"title": "Tasks", "rows": []}
     engine = QQmlApplicationEngine()
     engine.addImageProvider("icon", IconProvider())
     engine.rootContext().setContextProperty("bar", bar)
-    engine.rootContext().setContextProperty("barAlign", "right")
+    layout = BarLayout()
+    layout.set_row(4000, [])
+    engine.rootContext().setContextProperty("barLayout", layout)
     engine.rootContext().setContextProperty("layerShell", False)
     engine.load(QUrl.fromLocalFile(str(QML_DIR / "Bar.qml")))
     window = cast("QQuickWindow", engine.rootObjects()[0])

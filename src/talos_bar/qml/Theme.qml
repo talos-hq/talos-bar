@@ -10,6 +10,7 @@ QtObject {
     readonly property color highlight: Qt.rgba(61 / 255, 174 / 255, 233 / 255, 1)
     readonly property color negative: "#e5322d"
     readonly property color neutral: "#f67400"
+    readonly property color warning: "#ffd60a"
     readonly property int barHeight: 36
     readonly property int shadowPad: 10
     readonly property int radius: 8

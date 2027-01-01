@@ -28,6 +28,7 @@ from PySide6.QtQml import QQmlApplicationEngine, QQmlError, QQmlImageProviderBas
 from PySide6.QtQuick import QQuickImageProvider
 
 from talos_bar import _env, glue, platform, search
+from talos_bar.bar_layout import BarLayout
 
 QML_DIR = Path(__file__).parent / "qml"
 
@@ -566,15 +567,19 @@ def main(argv: list[str] | None = None) -> int:
     app.setQuitOnLastWindowClosed(False)
     _use_desktop_theme(app)
     bar = Bar()
+    layer_shell = qml.name == "WaylandBar.qml"
+    # The floating fallback has always been centred; only layer-shell has an alignment.
+    layout = BarLayout(_env.get(_env.EnvKey.TALOS_BAR_ALIGN, "right") if layer_shell else "center")
     engine = QQmlApplicationEngine()
     bar.engine = engine
     engine.addImageProvider("icon", IconProvider())
     engine.rootContext().setContextProperty("bar", bar)
     # Created before the QML loads so its menu can bind to it at once.
-    placement = platform.Placement()
+    engine.rootContext().setContextProperty("barLayout", layout)
+    docks = platform.watch_docks()
+    placement = platform.Placement(layout, docks)
     engine.rootContext().setContextProperty("placement", placement)
-    engine.rootContext().setContextProperty("barAlign", _env.get(_env.EnvKey.TALOS_BAR_ALIGN, "right"))
-    engine.rootContext().setContextProperty("layerShell", qml.name == "WaylandBar.qml")
+    engine.rootContext().setContextProperty("layerShell", layer_shell)
     engine.warnings.connect(_print_warnings)
     engine.load(QUrl.fromLocalFile(str(qml)))
     if not engine.rootObjects():
@@ -583,8 +588,11 @@ def main(argv: list[str] | None = None) -> int:
     root = engine.rootObjects()[0]
     assert isinstance(root, QWindow)
     platform.dock(root, placement)
+    if docks is not None:
+        docks.start()
+        app.aboutToQuit.connect(docks.stop)
     # The Super+Space popup: its own window, driven by talos-searchd.
     engine.rootContext().setContextProperty("search", search.Search(app))
-    popup = "WaylandSearchPopup.qml" if qml.name == "WaylandBar.qml" else "SearchPopup.qml"
+    popup = "WaylandSearchPopup.qml" if layer_shell else "SearchPopup.qml"
     engine.load(QUrl.fromLocalFile(str(QML_DIR / popup)))
     return app.exec()

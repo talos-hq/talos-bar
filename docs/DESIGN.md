@@ -130,6 +130,31 @@ Behaviour per OS:
 | Windows | yes, AppBar | Handle `ABN_FULLSCREENAPP` to hide under fullscreen apps. |
 | macOS | **no** | The system menu bar owns the top edge. Float an NSPanel just below it, or use a bottom edge. |
 
+### Sharing the edge
+
+The bar must not cover another panel, such as Plasma's pager (#93). In order:
+
+1. **Stay** at its alignment when that is clear.
+2. **Move** to the nearest gap that fits. Nothing is lost, so this comes first.
+3. **Collapse** chips from the right, one step at a time: shorter text, icon only,
+   then a "more" chip that lists them. Plain items (the clock) and items with an
+   `alert` never collapse. A collapsed chip shows its text on hover.
+4. **Overlap**, centred, with `! overlap issues` in yellow. Its tooltip names what
+   is covered.
+
+`placement.py` is the arithmetic, `bar_layout.py` joins it to the widths QML measures,
+and `platform/` supplies what else is on the row:
+
+| Desktop | Other panels |
+|---|---|
+| KDE Wayland | `kwin_docks.js`, a KWin script, reports every dock over D-Bus. A Plasma panel that reserves its space is stacked below the bar, but one set to "Windows Go Below" (the pager) is not, and a client cannot see it. |
+| Other layer-shell compositors | Nothing to do: they stack the exclusive surfaces of an edge. |
+| X11, Windows, macOS, GNOME | The bar floats at the top of the screen's available area, which leaves out panels, taskbars and menu bars that reserve their space. |
+
+On layer-shell the surface spans the screen and the strip is drawn inside it, with input
+limited to the strip. Anchoring to a corner with a margin does not work: the protocol
+treats a corner-anchored exclusive zone as zero.
+
 ### Look
 
 - Background: 70% opacity plus shadow, matching the current panel colorizer setting.

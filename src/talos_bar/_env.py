@@ -15,6 +15,7 @@ class EnvKey(Enum):
     """Every environment variable read or written by talos-bar (see docs/env.json)."""
 
     DEADLINES_REPO = "DEADLINES_REPO"
+    DISPLAY = "DISPLAY"
     QT_FORCE_STDERR_LOGGING = "QT_FORCE_STDERR_LOGGING"
     QT_PLUGIN_PATH = "QT_PLUGIN_PATH"
     QT_QPA_PLATFORM = "QT_QPA_PLATFORM"

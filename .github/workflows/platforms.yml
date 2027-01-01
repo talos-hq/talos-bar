@@ -32,10 +32,10 @@ jobs:
       - name: talos-searchd tests
         run: soldr cargo test --locked -p talos-searchd -- --quiet
       - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
-      - name: talos-bar search client tests
+      - name: talos-bar search client and placement tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: uv run --locked pytest -q tests/test_search.py
+        run: uv run --locked pytest -q tests/test_search.py tests/test_placement.py tests/test_bar_layout.py
 
   # The popup's dictation engine. talos-vox's own fork CI is not enabled, so its portability
   # proof runs here: capture, IPC and text input go through kernal-api, and the daemon binary

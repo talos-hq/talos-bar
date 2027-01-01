@@ -82,10 +82,16 @@ TALOS_BAR_SCREEN=HDMI-A-1 nix run .#talos-bar  # pin to an output by name (defau
 ```
 
 On Wayland the bar is a layer-shell surface on the primary screen: it stays
-above windows and reserves its height. It defaults to the top right so it can
-run next to the centred Plasma top panel. The wrapper clears the session's
+above windows and reserves its height. It defaults to the top right; see
+[Sharing the edge](docs/DESIGN.md#sharing-the-edge) for how it avoids other panels. The wrapper clears the session's
 `QT_PLUGIN_PATH`/`QML2_IMPORT_PATH`, because Plasma exports paths for its own
 Qt version and loading them aborts QtQuick.
+
+### Other desktops
+
+`desktops/run OUT_DIR [DESKTOP...]` starts the bar in real desktop sessions in
+Docker (Plasma, Sway, labwc, Hyprland, XFCE, MATE, GNOME, and the Windows build under
+Wine) next to another top panel, and writes screenshots and logs to `OUT_DIR`.
 
 ## CI
 
