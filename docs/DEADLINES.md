@@ -26,6 +26,9 @@ Talos state lives in the VTODO: `X-TALOS-SNOOZES`, `X-TALOS-SNOOZED-UNTIL`,
 `X-TALOS-SOURCE` for imported rows. `DESCRIPTION` holds the done criteria.
 `RELATED-TO` names the previous milestone in a chain.
 
+`X-TALOS-AGENT-DIR` and `X-TALOS-AGENT-PROMPT` hand the work to an AI agent
+(see "Start with AI").
+
 The chip is enabled only when `$DEADLINES_REPO` is a git repository.
 
 ## Rules
@@ -65,6 +68,18 @@ done criteria (click to expand), snooze count and a "moved ×N" badge (amber
 at 2, red at 3). The header shows the on-time streak and this week's score:
 +10 per obligation done on time, +3 late, −2 per reschedule.
 
+## Start with AI
+
+An obligation with an agent folder and prompt shows a **Start with AI** button.
+It opens a terminal (kitty, else konsole) in that folder and runs
+`$TALOS_BAR_AGENT_CMD` (default `claude`) with the prompt as its last argument.
+The obligation stays open until it is marked done; the start is logged.
+
+Nothing starts without a click. The prompt is passed as one argument, never as
+shell text. The command comes only from the environment, and the folder must
+exist inside the home directory. Keep private details out of the prompt: point
+it at files in the folder instead.
+
 ## CLI
 
     talos-deadlines list                       # JSON: items, counts, worst, stats, recent, synced
@@ -73,6 +88,8 @@ at 2, red at 3). The header shows the on-time streak and this week's score:
     talos-deadlines snooze UID {1h,tonight,tomorrow}
     talos-deadlines reschedule UID --to WHEN --reason TEXT
     talos-deadlines cancel UID --reason TEXT
+    talos-deadlines agent UID --dir FOLDER --prompt TEXT
+    talos-deadlines start UID                  # what Start with AI does
     talos-deadlines import-md FILE [--tz America/Los_Angeles]
     talos-deadlines notify                     # run every 5 min from a timer
     talos-deadlines sync                       # git pull --rebase, then push

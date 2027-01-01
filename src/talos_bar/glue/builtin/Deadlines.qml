@@ -57,8 +57,8 @@ Item {
             const next = Object.assign({}, root.mode);
             delete next[uid];
             root.mode = next;
-            if (name === "done") {
-                root.celebrate = "✓ Done";
+            if (name === "done" || name === "agent") {
+                root.celebrate = name === "done" ? "✓ Done" : "▶ Started";
                 cheer.restart();
             }
         }
@@ -220,6 +220,14 @@ Item {
                                 opacity: 0.8
                                 font.pixelSize: 11
                                 TapHandler { onTapped: criteria.open = !criteria.open }
+                            }
+
+                            Button {
+                                visible: row.modelData.agent === true
+                                Layout.fillWidth: true
+                                text: "▶ Start with AI"
+                                highlighted: true
+                                onClicked: root.send("agent", {uid: row.modelData.uid})
                             }
 
                             RowLayout {

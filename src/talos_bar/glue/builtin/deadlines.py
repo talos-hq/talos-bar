@@ -7,6 +7,7 @@ something is late, and the popup opens by itself when an obligation comes due,
 every 30 minutes while one is overdue and not snoozed, and after a resume. A
 live meeting (the agenda's cache) holds the nag until it ends. The popup offers
 only Done, Snooze, Reschedule (date + reason) and Cancel (reason): no dismiss.
+An obligation that carries an agent prompt also offers Start with AI.
 See docs/DEADLINES.md and talos-bar#64.
 """
 
@@ -69,6 +70,11 @@ class CancelRequest:
     reason: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class AgentRequest:
+    uid: str
+
+
 def _parse_stage(raw: str) -> Stage | None:
     try:
         return Stage(raw)
@@ -101,6 +107,10 @@ def parse_reschedule(raw: str) -> RescheduleRequest:
 def parse_cancel(raw: str) -> CancelRequest:
     fields = _parse_fields(raw)
     return CancelRequest(uid=fields["uid"], reason=fields.get("reason", ""))
+
+
+def parse_agent(raw: str) -> AgentRequest:
+    return AgentRequest(uid=_parse_fields(raw)["uid"])
 
 
 def _store() -> Store:
@@ -217,3 +227,7 @@ if ENABLED:
     def cancel(ctx: Context, payload: str) -> None:
         req = parse_cancel(payload)
         _store().cancel(req.uid, req.reason, datetime.now(timezone.utc))
+
+    @action("deadlines", "agent")
+    def start_agent(ctx: Context, payload: str) -> None:
+        _store().start_agent(parse_agent(payload).uid, datetime.now(timezone.utc))

@@ -20,7 +20,7 @@ from datetime import datetime, time, timedelta, timezone, tzinfo
 from pathlib import Path
 
 from talos_bar import _env
-from talos_bar.deadlines import ics, model
+from talos_bar.deadlines import agent, ics, model
 from talos_bar.deadlines.model import Obligation, RuleError
 
 # Default VALARMs on new obligations, for other clients that read the store.
@@ -283,6 +283,30 @@ class Store:
             ob.note(now, "cancel", reason.strip())
             ob.touch(now)
             self.save(ob, f"Cancel: {ob.title}\n\n{reason.strip()}")
+        return ob
+
+    def set_agent(self, uid: str, directory: str, prompt: str, now: datetime) -> Obligation:
+        """Give an obligation the folder and prompt that Start with AI uses."""
+        if not directory.strip() or not prompt.strip():
+            raise RuleError("an agent needs a folder and a prompt")
+        with self.lock():
+            ob = self._open_one(uid)
+            if (ob.agent_dir, ob.agent_prompt) == (directory.strip(), prompt.strip()):
+                return ob
+            ob.todo.set("X-TALOS-AGENT-DIR", directory.strip())
+            ob.todo.set("X-TALOS-AGENT-PROMPT", prompt.strip())
+            ob.touch(now)
+            self.save(ob, f"Agent: {ob.title}")
+        return ob
+
+    def start_agent(self, uid: str, now: datetime, spawn: agent.Spawn = agent.spawn) -> Obligation:
+        """Open the agent, then log it. The obligation stays open until it is done."""
+        with self.lock():
+            ob = self._open_one(uid)
+            spawn(agent.plan(ob))
+            ob.note(now, "agent started", "")
+            ob.touch(now)
+            self.save(ob, f"Start with AI: {ob.title}")
         return ob
 
     def update_from_source(

@@ -144,6 +144,18 @@ class Obligation:
         return self.todo.get("RELATED-TO") or None
 
     @property
+    def agent_dir(self) -> str:
+        return self.todo.get("X-TALOS-AGENT-DIR")
+
+    @property
+    def agent_prompt(self) -> str:
+        return self.todo.get("X-TALOS-AGENT-PROMPT")
+
+    @property
+    def has_agent(self) -> bool:
+        return bool(self.agent_dir and self.agent_prompt)
+
+    @property
     def log(self) -> list[str]:
         return self.todo.get_all("X-TALOS-LOG")
 
@@ -218,6 +230,7 @@ class Item(TypedDict):
     snoozed_until: float
     successor: str
     successor_start: float
+    agent: bool
     log: list[str]
 
 
@@ -271,6 +284,7 @@ def item(ob: Obligation, now: datetime, tz: tzinfo, successor: Obligation | None
         "snoozed_until": until.timestamp() if until and until > now else 0.0,
         "successor": successor.title if successor else "",
         "successor_start": successor.action_at.timestamp() if successor else 0.0,
+        "agent": ob.has_agent,
         "log": ob.log,
     }
 

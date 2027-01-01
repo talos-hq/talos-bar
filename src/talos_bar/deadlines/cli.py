@@ -51,6 +51,12 @@ def _parser() -> argparse.ArgumentParser:
     cancel = sub.add_parser("cancel")
     cancel.add_argument("uid")
     cancel.add_argument("--reason", default="")
+    agent = sub.add_parser("agent")
+    agent.add_argument("uid")
+    agent.add_argument("--dir", required=True)
+    agent.add_argument("--prompt", required=True)
+    start = sub.add_parser("start")
+    start.add_argument("uid")
     imp = sub.add_parser("import-md")
     imp.add_argument("file", type=Path)
     imp.add_argument("--tz", default="America/Los_Angeles")
@@ -104,6 +110,10 @@ def main(argv: list[str] | None = None) -> int:
             _print({"warnings": warnings})
         elif cmd == "cancel":
             store.cancel(arg("uid"), arg("reason"), now)
+        elif cmd == "agent":
+            store.set_agent(arg("uid"), arg("dir"), arg("prompt"), now)
+        elif cmd == "start":
+            store.start_agent(arg("uid"), now)
         elif cmd == "import-md":
             from zoneinfo import ZoneInfo
 
