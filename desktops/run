@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Look at the bar on other desktops. Usage: desktops/run OUT_DIR [DESKTOP...]
+# On demand, not part of the gate: each image is 1-3 GB. See session.sh for the cases.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=$(realpath "$1")
+shift
+declare -A image=([kde]=fedora-kde [sway]=arch-wlroots [labwc]=arch-wlroots [hyprland]=arch-wlroots
+  [xfce]=debian-xfce [xfce-dual]=debian-xfce [mate]=debian-xfce [gnome]=ubuntu-gnome [wine]=wine-windows)
+[ $# -gt 0 ] || set -- kde sway labwc hyprland xfce xfce-dual mate gnome wine
+for desktop in "$@"; do
+  name=${image[$desktop]}
+  docker build -q -t "talos-desktop:$name" -f "$root/desktops/$name.Dockerfile" "$root/desktops" >/dev/null
+  echo "== $desktop"
+  # The compositors' binaries carry cap_sys_nice and will not start without it.
+  docker run --rm --init --cap-add SYS_NICE -v "$root:/src:ro" -v "$out:/out" "talos-desktop:$name" \
+    timeout 400 dbus-run-session -- bash /src/desktops/session.sh "$desktop" || echo "$desktop: session failed"
+done

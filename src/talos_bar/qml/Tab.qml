@@ -14,10 +14,30 @@ Item {
     readonly property string alert: model.alert || ""
     readonly property color alertColor: alert === "due" || alert === "overdue" ? Theme.negative : Theme.neutral
 
-    // An item with nothing to show takes no room, instead of an empty pill.
-    visible: !model.hidden
+    // How far the chip is collapsed to fit the bar's room (placement.Level):
+    // 0 full, 1 text cut short, 2 icon only, 3 listed in the "more" chip.
+    property int level: 0
+    // Alerts must stay readable, and plain text (the clock) has nothing to cut.
+    readonly property bool pinned: alert !== "" || !!model.plain
 
-    implicitWidth: (model.plain ? content.implicitWidth + 12 : Math.max(64, content.implicitWidth + 22))
+    // An item with nothing to show takes no room, instead of an empty pill.
+    visible: !model.hidden && level < 3
+
+    // The chip's width at each level, whichever one it is at now.
+    readonly property bool hasGlyph: !!model.icon || !!model.dot
+    readonly property real glyphWidth: (model.icon ? 16 + content.spacing : 0) + (model.dot ? 7 + content.spacing : 0)
+    readonly property real textWidth: Math.max(mainLabel.implicitWidth, model.subtext ? subLabel.implicitWidth : 0)
+    readonly property real badgeWidth: model.badge ? badgeLabel.implicitWidth + 10 + content.spacing : 0
+    readonly property real compactText: 84
+    readonly property real iconText: 28
+    readonly property var widths: [
+        model.plain ? textWidth + glyphWidth + badgeWidth + 12 : Math.max(64, glyphWidth + textWidth + badgeWidth + 22),
+        Math.max(64, glyphWidth + Math.min(textWidth, compactText) + badgeWidth + 22),
+        Math.max(36, (hasGlyph ? glyphWidth - content.spacing : Math.min(textWidth, iconText)) + 22)
+    ]
+    readonly property real textLimit: level === 0 ? Infinity : level === 1 ? compactText : iconText
+
+    implicitWidth: widths[Math.min(level, 2)]
     implicitHeight: Theme.barHeight
 
     Rectangle {
@@ -87,8 +107,12 @@ Item {
             color: tab.model.dot || "transparent"
         }
         ColumnLayout {
+            visible: tab.level < 2 || !tab.hasGlyph
             spacing: -2
             Label {
+                id: mainLabel
+                Layout.maximumWidth: tab.textLimit
+                elide: tab.level > 0 ? Text.ElideRight : Text.ElideNone
                 Layout.alignment: Qt.AlignHCenter
                 text: tab.model.text
                 color: tab.model.error && tab.alert !== "overdue" ? Theme.negative : Theme.text
@@ -96,6 +120,9 @@ Item {
                 font.bold: !tab.model.plain
             }
             Label {
+                id: subLabel
+                Layout.maximumWidth: tab.textLimit
+                elide: tab.level > 0 ? Text.ElideRight : Text.ElideNone
                 visible: tab.model.subtext !== ""
                 Layout.alignment: Qt.AlignHCenter
                 text: tab.model.subtext
@@ -105,7 +132,7 @@ Item {
         }
         // A short status pill after the text (the next booking's "$Paid" / "unpaid").
         Rectangle {
-            visible: !!tab.model.badge
+            visible: !!tab.model.badge && tab.level < 2
             Layout.preferredWidth: badgeLabel.implicitWidth + 10
             Layout.preferredHeight: badgeLabel.implicitHeight + 2
             radius: height / 2

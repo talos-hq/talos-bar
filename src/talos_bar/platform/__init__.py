@@ -3,8 +3,9 @@
 On Wayland compositors with wlr-layer-shell (KWin, Hyprland, Sway) the bar
 uses layer-shell-qt through ``qml/WaylandBar.qml``, which anchors it and
 reserves screen space. Everywhere else the spike floats a frameless window at
-the top centre of the primary screen; X11 struts, the Windows AppBar and the
-macOS NSPanel land per OS as described in docs/DESIGN.md.
+the top centre of the screen, under any menu bar or panel that reserved that
+edge; X11 struts, the Windows AppBar and the macOS NSPanel land per OS as
+described in docs/DESIGN.md. ``bar_layout`` decides where on the row it goes.
 """
 
 from __future__ import annotations
@@ -12,11 +13,21 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Property, QLibraryInfo, QObject, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QLibraryInfo, QObject, QPoint, QRect, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QScreen, QWindow
 
 from talos_bar import _env
+from talos_bar.bar_layout import BarLayout
+from talos_bar.platform import docks
+
+if TYPE_CHECKING:
+    from talos_bar.platform.kwin_docks import KWinDocks
+
+# As in qml/Theme.qml.
+BAR_HEIGHT = 36
+SHADOW_PAD = 10
 
 
 def _layer_shell_qt_installed() -> bool:
@@ -51,7 +62,30 @@ def prepare() -> str:
     if use_layer_shell():
         _env.set_value(_env.EnvKey.QT_WAYLAND_SHELL_INTEGRATION, "layer-shell")
         return "WaylandBar.qml"
+    if sys.platform == "linux" and _env.get(_env.EnvKey.WAYLAND_DISPLAY) and _env.get(_env.EnvKey.DISPLAY):
+        # A plain Wayland window cannot choose its place: GNOME puts it mid-screen.
+        # Through XWayland it can. Wayland stays the fallback if Qt's xcb plugin won't load.
+        _env.set_default(_env.EnvKey.QT_QPA_PLATFORM, "xcb;wayland")
     return "Bar.qml"
+
+
+def watch_docks() -> KWinDocks | None:
+    """KWin's view of other panels, on KDE; None where nothing needs dodging."""
+    desktop = _env.get(_env.EnvKey.XDG_CURRENT_DESKTOP).upper().split(":")
+    if sys.platform != "linux" or "KDE" not in desktop:
+        return None
+    try:
+        from talos_bar.platform.kwin_docks import KWinDocks as Docks
+    except ImportError as exc:  # a PySide6 built without QtDBus
+        print(f"talos-bar: cannot see other panels: {exc}", file=sys.stderr)
+        return None
+    return Docks()
+
+
+def floating(area: QRect, window_width: int) -> QPoint:
+    """Top centre of the area menu bars, taskbars and panels leave; the shadow may hang outside."""
+    strip = window_width - SHADOW_PAD * 2
+    return QPoint(area.x() + max(0, (area.width() - strip) // 2) - SHADOW_PAD, area.y())
 
 
 def _state_file() -> Path:
@@ -72,9 +106,12 @@ class Placement(QObject):
 
     screensChanged = Signal()
 
-    def __init__(self) -> None:
+    def __init__(self, layout: BarLayout, kwin: KWinDocks | None = None) -> None:
         super().__init__()
+        self._layout = layout
+        self._kwin = kwin
         self._window = QWindow()  # replaced by dock() once QML has loaded
+        self._watched: QScreen | None = None
         self._shown = False
         try:
             saved = _state_file().read_text().strip()
@@ -86,11 +123,17 @@ class Placement(QObject):
         app.screenAdded.connect(self._check)
 
         # Re-check once Qt has finished re-homing windows off a removed output.
-        def screen_removed(_screen: QScreen) -> None:
+        def screen_removed(screen: QScreen) -> None:
+            if screen is self._watched:
+                self._watched = None  # Qt deletes it next; nothing to disconnect
             QTimer.singleShot(0, self._check)
 
         app.screenRemoved.connect(screen_removed)
         app.primaryScreenChanged.connect(self._check)
+        self._warned = ""
+        layout.changed.connect(self._layout_changed)
+        if kwin is not None:
+            kwin.changed.connect(self._look_around)
 
     def target(self) -> QScreen:
         for screen in QGuiApplication.screens():
@@ -111,18 +154,56 @@ class Placement(QObject):
             window.hide()
         self._shown = True
         window.setScreen(screen)
-        if QGuiApplication.platformName() == "wayland" and use_layer_shell():
+        self._watch(screen)
+        if not self._floats:
             # Qt re-derives the output from the window position at show time, and
             # (0, 0) may belong to another monitor; start at the target's origin.
             window.setPosition(screen.geometry().topLeft())
         else:
-            self._centre()
+            self._float()
         window.show()
         self.screensChanged.emit()
 
-    def _centre(self) -> None:
-        geo = self._window.screen().geometry()
-        self._window.setPosition(geo.x() + (geo.width() - self._window.width()) // 2, geo.y())
+    def _layout_changed(self) -> None:
+        self._float()
+        warning = self._layout.overlap()
+        if warning and warning != self._warned and self._shown and not self._floats:
+            # Within a layer the last surface mapped is on top, and the panel being
+            # overlapped may be newer. Map again, or it hides the warning about it.
+            QTimer.singleShot(0, self.place)
+        self._warned = warning
+
+    def _watch(self, screen: QScreen) -> None:
+        if self._watched is not screen:
+            if self._watched is not None:
+                self._watched.geometryChanged.disconnect(self._look_around)
+                self._watched.availableGeometryChanged.disconnect(self._look_around)
+            self._watched = screen
+            screen.geometryChanged.connect(self._look_around)
+            screen.availableGeometryChanged.connect(self._look_around)
+        self._look_around()
+
+    def _look_around(self, *_args: object) -> None:
+        """Hand the layout the row the bar is on: its width and what else is docked there."""
+        screen = self.target()
+        if self._floats:
+            # The area left by menu bars, taskbars and panels; nothing else is on that row.
+            self._layout.set_row(screen.availableGeometry().width(), [])
+            self._float()
+            return
+        found = self._kwin.docks if self._kwin is not None else ()
+        geometry = screen.geometry()
+        self._layout.set_row(geometry.width(), docks.spans(found, geometry, BAR_HEIGHT))
+
+    @property
+    def _floats(self) -> bool:
+        return not (QGuiApplication.platformName() == "wayland" and use_layer_shell())
+
+    def _float(self) -> None:
+        """Without layer-shell the window itself goes where the layout says."""
+        if not self._floats or not self._shown:
+            return
+        self._window.setPosition(floating(self._window.screen().availableGeometry(), self._window.width()))
 
     @Property(list, notify=screensChanged)  # pyright: ignore[reportArgumentType]
     def screens(self) -> list[dict[str, object]]:
@@ -156,7 +237,7 @@ def dock(window: QWindow, placement: Placement) -> None:
         )
 
         def width_changed(_width: int) -> None:
-            placement._centre()  # pyright: ignore[reportPrivateUsage]
+            placement._float()  # pyright: ignore[reportPrivateUsage]
 
         window.widthChanged.connect(width_changed)
     placement.place()

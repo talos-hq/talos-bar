@@ -7,11 +7,11 @@ Bar {
     LayerShell.Window.scope: "talos-bar"
     LayerShell.Window.wantsToBeOnActiveScreen: false
     LayerShell.Window.layer: LayerShell.Window.LayerTop
-    // barAlign: "left" | "center" | "right" (TALOS_BAR_ALIGN). Right keeps it
-    // clear of the centred Plasma top panel while both run side by side.
+    // The surface spans the screen and the strip is drawn anywhere on it, so it
+    // can dodge other panels (talos-bar#93). Anchoring to a corner with a margin
+    // would be simpler, but the protocol treats a corner's exclusive zone as zero.
     LayerShell.Window.anchors: LayerShell.Window.AnchorTop
-        | (barAlign === "left" ? LayerShell.Window.AnchorLeft : 0)
-        | (barAlign === "right" ? LayerShell.Window.AnchorRight : 0)
+        | LayerShell.Window.AnchorLeft | LayerShell.Window.AnchorRight
     LayerShell.Window.exclusionZone: Theme.barHeight
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
 }
