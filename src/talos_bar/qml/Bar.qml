@@ -4,6 +4,8 @@ import QtQuick.Effects
 
 Window {
     id: root
+    // macOS hides tool windows while another app is in front, which would be nearly always.
+    property bool _q_macAlwaysShowToolWindow: true
     visible: false
     color: "transparent"
     // The window is larger than the strip by the shadow's reach; the
