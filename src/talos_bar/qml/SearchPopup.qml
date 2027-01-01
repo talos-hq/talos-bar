@@ -9,6 +9,7 @@ import QtQuick.Window
 // Ctrl+M, press again to stop) dictates through talos-vox into the field.
 Window {
     id: win
+    property bool _q_macAlwaysShowToolWindow: true  // see Bar.qml
     width: 640
     // A layer surface keeps the size it was shown with, so it stays at the maximum and the
     // drawn box shrinks inside it; a normal window simply tracks the box.

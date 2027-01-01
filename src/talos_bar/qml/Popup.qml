@@ -5,6 +5,7 @@ import QtQuick
 // places the frame under the tab inside its own surface.
 Window {
     id: win
+    property bool _q_macAlwaysShowToolWindow: true  // see Bar.qml
     property string itemId: ""
     property var content: ({})
     property bool shown: false

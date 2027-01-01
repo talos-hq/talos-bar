@@ -299,3 +299,10 @@ def test_wayland_without_layer_shell_goes_through_xwayland(monkeypatch: pytest.M
     monkeypatch.setenv("QT_QPA_PLATFORM", "wayland")  # an explicit choice stands
     platform.prepare()
     assert os.environ["QT_QPA_PLATFORM"] == "wayland"
+
+
+@pytest.mark.parametrize("name", ["Bar.qml", "Popup.qml", "SearchPopup.qml"])
+def test_floating_windows_stay_when_another_app_is_in_front_on_macos(name: str) -> None:
+    """Qt's Cocoa plugin reads this property; without it macOS hides tool windows."""
+    source = (QML_DIR / name).read_text(encoding="utf-8")
+    assert "property bool _q_macAlwaysShowToolWindow: true" in source
