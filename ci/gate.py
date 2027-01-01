@@ -25,6 +25,7 @@ import sys
 import time
 import tomllib
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypedDict, cast
@@ -50,7 +51,12 @@ class LaneSpec(TypedDict, total=False):
     exclude: list[str]
 
 
-class GateSpec(TypedDict):
+class _GateOptions(TypedDict, total=False):
+    # Lanes run at once (default 1). Their output is then printed as each ends.
+    jobs: int
+
+
+class GateSpec(_GateOptions):
     status_context: str
     base: str
     package: str
@@ -334,6 +340,58 @@ def summarize(states: dict[str, tuple[str, str]], ran: set[str] | None = None) -
     return ", ".join(f"{n} {name}" for name, n in counts.items())
 
 
+@dataclass(frozen=True)
+class Pending:
+    """A lane to run; `keep` records a receipt when it passes."""
+
+    lane: str
+    digest: str
+    keep: bool
+
+
+@dataclass(frozen=True)
+class Finished:
+    code: int
+    output: str
+    seconds: float
+
+
+def run_lane(contract: Contract, lane: str, capture: bool) -> Finished:
+    """Uncaptured output goes straight to the terminal."""
+    print(f"== {lane}: {' '.join(contract.command(lane))}", flush=True)
+    start = time.monotonic()
+    proc = subprocess.run(
+        contract.command(lane),
+        cwd=ROOT,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.STDOUT if capture else None,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    return Finished(proc.returncode, proc.stdout or "", time.monotonic() - start)
+
+
+def run_lanes(contract: Contract, pending: list[Pending], sha: str) -> list[str]:
+    """Run the lanes, [gate] jobs at a time, and write receipts; returns the failures."""
+    jobs = max(1, contract.gate.get("jobs", 1))
+    failed: list[str] = []
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        futures = {pool.submit(run_lane, contract, p.lane, jobs > 1): p for p in pending}
+        for future in as_completed(futures):
+            item = futures[future]
+            done = future.result()
+            print(done.output, end="")
+            verdict = "ok" if done.code == 0 else f"FAILED ({done.code})"
+            print(f"== {item.lane}: {verdict} in {done.seconds:.0f}s", flush=True)
+            if done.code != 0:
+                failed.append(item.lane)
+            elif item.keep:
+                write_receipt(item.lane, item.digest, sha, done.seconds)
+    return failed
+
+
 def cmd_plan(args: argparse.Namespace) -> int:
     sha = cast(str, args.sha)
     full = cast(bool, args.full)
@@ -373,8 +431,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         fcntl.flock(lock, fcntl.LOCK_EX)
         states = plan(contract, sha, full, remote)
         only = set(lanes_arg)
-        failed: list[str] = []
-        ran: set[str] = set()
+        selected: list[Pending] = []
         for lane, (state, digest) in states.items():
             if state not in ("run", "live") or (only and lane not in only):
                 print(
@@ -382,20 +439,10 @@ def cmd_run(args: argparse.Namespace) -> int:
                     flush=True,
                 )
                 continue
-            print(f"== {lane}: {' '.join(contract.command(lane))}", flush=True)
-            start = time.monotonic()
-            code = subprocess.run(contract.command(lane), cwd=ROOT, check=False).returncode
-            seconds = time.monotonic() - start
-            print(
-                f"== {lane}: {'ok' if code == 0 else f'FAILED ({code})'} in {seconds:.0f}s",
-                flush=True,
-            )
-            if code == 0:
-                if state == "run":
-                    write_receipt(lane, digest, sha, seconds)
-                ran.add(lane)
-            else:
-                failed.append(lane)
+            # A network lane proves a moment, not a tree, so it never leaves a receipt.
+            selected.append(Pending(lane, digest, not contract.lanes[lane].get("network", False)))
+        failed = run_lanes(contract, selected, sha)
+        ran = {p.lane for p in selected} - set(failed)
     if failed:
         print(f"gate: failed: {', '.join(failed)}", file=sys.stderr)
         return 1

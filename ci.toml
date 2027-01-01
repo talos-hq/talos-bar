@@ -8,6 +8,8 @@ status_context = "local-gate"
 base = "origin/main"
 package = "talos_bar"
 source_root = "src"
+# bosn has two runner slots on the fleet hosts.
+jobs = 2
 
 [modules.rust-workspace]
 deps = []
@@ -59,6 +61,11 @@ paths = [
 modules = ["gate", "ci-env", "pyenv"]
 tests = ["tests/test_ci_gate.py"]
 run = ["bosn", "run", "--task", "gate"]
+
+# The one lint pass (`soldr lint`) over everything it reads.
+[lanes.lint]
+modules = ["gate", "searchd", "popover", "bar", "python", "ci-env"]
+run = ["bosn", "run", "--task", "lint"]
 
 [lanes.searchd]
 modules = ["searchd", "ci-env"]

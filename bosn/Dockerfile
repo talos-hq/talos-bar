@@ -14,4 +14,4 @@ RUN apt-get update \
         libxi6 libxrandr2 libxinerama1 libxxf86vm1 libwayland-client0 \
     && rm -rf /var/lib/apt/lists/* \
     && pip3 install --break-system-packages uv==0.9.7 soldr \
-    && rustup component add clippy
+    && rustup component add clippy rustfmt

@@ -300,6 +300,26 @@ class CheckTest(GitTestCase):
         self.assertIn("lane always: has no run command", found)
 
 
+class RunLanesTest(GitTestCase):
+    def test_lanes_overlap_and_only_green_ones_leave_a_receipt(self) -> None:
+        # Each lane waits for the other's marker, so running them one by one would fail.
+        meet = "touch {0}; for i in $(seq 100); do test -f {1} && exit {2}; sleep 0.1; done; exit 9"
+        toml = (
+            '[gate]\nstatus_context = "g"\nbase = "origin/main"\npackage = "pkg"\njobs = 2\n'
+            '[modules.repo]\ndeps = []\npaths = ["**"]\n'
+            f"[lanes.a]\nmodules = ['repo']\nrun = ['sh', '-c', '{meet.format('ma', 'mb', 0)}']\n"
+            f"[lanes.b]\nmodules = ['repo']\nrun = ['sh', '-c', '{meet.format('mb', 'ma', 3)}']\n"
+        )
+        sha = commit(self.root, {"ci.toml": toml})
+        contract = gate.load_contract(sha)
+        lanes = gate.plan(contract, sha)
+        pending = [gate.Pending(lane, digest, True) for lane, (_, digest) in lanes.items()]
+        failed = gate.run_lanes(contract, pending, sha)
+        self.assertEqual(["b"], failed)
+        states = gate.plan(contract, sha)
+        self.assertEqual(("reused", "run"), (states["a"][0], states["b"][0]))
+
+
 UNIT_ONLY = """
 [gate]
 status_context = "local-gate"
