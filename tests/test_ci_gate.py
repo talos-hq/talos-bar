@@ -306,7 +306,7 @@ class RunLanesTest(GitTestCase):
         meet = "touch {0}; for i in $(seq 100); do test -f {1} && exit {2}; sleep 0.1; done; exit 9"
         toml = (
             '[gate]\nstatus_context = "g"\nbase = "origin/main"\npackage = "pkg"\njobs = 2\n'
-            "[modules.repo]\ndeps = []\npaths = [\"**\"]\n"
+            '[modules.repo]\ndeps = []\npaths = ["**"]\n'
             f"[lanes.a]\nmodules = ['repo']\nrun = ['sh', '-c', '{meet.format('ma', 'mb', 0)}']\n"
             f"[lanes.b]\nmodules = ['repo']\nrun = ['sh', '-c', '{meet.format('mb', 'ma', 3)}']\n"
         )

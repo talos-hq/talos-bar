@@ -439,7 +439,8 @@ def cmd_run(args: argparse.Namespace) -> int:
                     flush=True,
                 )
                 continue
-            selected.append(Pending(lane, digest, state == "run"))
+            # A network lane proves a moment, not a tree, so it never leaves a receipt.
+            selected.append(Pending(lane, digest, not contract.lanes[lane].get("network", False)))
         failed = run_lanes(contract, selected, sha)
         ran = {p.lane for p in selected} - set(failed)
     if failed:
