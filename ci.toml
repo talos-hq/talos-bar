@@ -80,6 +80,7 @@ tests = [
   "tests/test_booking_payments.py",
   "tests/test_clock.py",
   "tests/test_deadlines.py",
+  "tests/test_deadlines_agent.py",
   "tests/test_deadlines_glue.py",
   "tests/test_deadlines_import.py",
   "tests/test_deadlines_notify.py",
