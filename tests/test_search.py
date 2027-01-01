@@ -10,6 +10,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QCoreApplication, QDeadlineTimer, QEventLoop
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 from talos_bar import search
@@ -17,7 +18,9 @@ from talos_bar import search
 
 @pytest.fixture
 def app() -> QCoreApplication:
-    return QCoreApplication.instance() or QCoreApplication([])
+    # A GUI application: one Qt application serves the whole pytest process, and the
+    # layout tests that run later need a GUI one (a plain core one aborts them).
+    return QCoreApplication.instance() or QGuiApplication([])
 
 
 def spin_until(cond: Callable[[], bool], ms: int = 3000) -> bool:
