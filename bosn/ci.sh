@@ -19,8 +19,12 @@ build() {
 
 lane_gate() {
   echo "== gate"
-  # `python -m` puts /repo on sys.path, where `ci` lives.
+  # `python -m` puts /repo on sys.path, where `ci` lives. --isolated: these files are
+  # copied unchanged from another repository and are checked by that repository's style.
+  # Not part of `soldr lint`: ruff in lint.extra would switch off its built-in ruff checks.
   uv run --locked python -m pytest -q tests/test_ci_gate.py
+  uv run --locked ruff check --isolated --line-length 100 ci ci.py tests/test_ci_gate.py
+  uv run --locked ruff format --isolated --line-length 100 --check ci ci.py tests/test_ci_gate.py
 }
 
 # rustfmt, Clippy for every crate, Ruff and pyrighter: Cargo.toml [workspace.metadata.soldr.lint].

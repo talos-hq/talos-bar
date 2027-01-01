@@ -312,7 +312,9 @@ class RunLanesTest(GitTestCase):
         )
         sha = commit(self.root, {"ci.toml": toml})
         contract = gate.load_contract(sha)
-        failed = gate.run_lanes(contract, gate.plan(contract, sha), sha)
+        lanes = gate.plan(contract, sha)
+        pending = [gate.Pending(lane, digest, True) for lane, (_, digest) in lanes.items()]
+        failed = gate.run_lanes(contract, pending, sha)
         self.assertEqual(["b"], failed)
         states = gate.plan(contract, sha)
         self.assertEqual(("reused", "run"), (states["a"][0], states["b"][0]))

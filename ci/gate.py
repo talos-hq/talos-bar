@@ -28,7 +28,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NotRequired, TypedDict, cast
+from typing import TypedDict, cast
 
 from ci import boundaries
 
@@ -51,13 +51,16 @@ class LaneSpec(TypedDict, total=False):
     exclude: list[str]
 
 
-class GateSpec(TypedDict):
+class _GateOptions(TypedDict, total=False):
+    # Lanes run at once (default 1). Their output is then printed as each ends.
+    jobs: int
+
+
+class GateSpec(_GateOptions):
     status_context: str
     base: str
     package: str
     source_root: str
-    # Lanes run at once (default 1). Their output is then printed as each ends.
-    jobs: NotRequired[int]
 
 
 class _RawContract(TypedDict):
@@ -337,8 +340,25 @@ def summarize(states: dict[str, tuple[str, str]], ran: set[str] | None = None) -
     return ", ".join(f"{n} {name}" for name, n in counts.items())
 
 
-def run_lane(contract: Contract, lane: str, capture: bool) -> tuple[int, str, float]:
-    """(exit code, captured output, seconds). Uncaptured output goes straight to the terminal."""
+@dataclass(frozen=True)
+class Pending:
+    """A lane to run; `keep` records a receipt when it passes."""
+
+    lane: str
+    digest: str
+    keep: bool
+
+
+@dataclass(frozen=True)
+class Finished:
+    code: int
+    output: str
+    seconds: float
+
+
+def run_lane(contract: Contract, lane: str, capture: bool) -> Finished:
+    """Uncaptured output goes straight to the terminal."""
+    print(f"== {lane}: {' '.join(contract.command(lane))}", flush=True)
     start = time.monotonic()
     proc = subprocess.run(
         contract.command(lane),
@@ -346,35 +366,29 @@ def run_lane(contract: Contract, lane: str, capture: bool) -> tuple[int, str, fl
         stdout=subprocess.PIPE if capture else None,
         stderr=subprocess.STDOUT if capture else None,
         text=True,
+        encoding="utf-8",
         errors="replace",
         check=False,
     )
-    return proc.returncode, proc.stdout or "", time.monotonic() - start
+    return Finished(proc.returncode, proc.stdout or "", time.monotonic() - start)
 
 
-def run_lanes(contract: Contract, states: dict[str, tuple[str, str]], sha: str) -> list[str]:
-    """Run the selected lanes, [gate] jobs at a time, and write receipts; returns the failures."""
+def run_lanes(contract: Contract, pending: list[Pending], sha: str) -> list[str]:
+    """Run the lanes, [gate] jobs at a time, and write receipts; returns the failures."""
     jobs = max(1, contract.gate.get("jobs", 1))
     failed: list[str] = []
-
-    def one(lane: str) -> tuple[int, str, float]:
-        print(f"== {lane}: {' '.join(contract.command(lane))}", flush=True)
-        return run_lane(contract, lane, capture=jobs > 1)
-
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = {pool.submit(one, lane): lane for lane in states}
+        futures = {pool.submit(run_lane, contract, p.lane, jobs > 1): p for p in pending}
         for future in as_completed(futures):
-            lane = futures[future]
-            code, output, seconds = future.result()
-            print(output, end="")
-            print(
-                f"== {lane}: {'ok' if code == 0 else f'FAILED ({code})'} in {seconds:.0f}s",
-                flush=True,
-            )
-            if code != 0:
-                failed.append(lane)
-            elif states[lane][0] == "run":
-                write_receipt(lane, states[lane][1], sha, seconds)
+            item = futures[future]
+            done = future.result()
+            print(done.output, end="")
+            verdict = "ok" if done.code == 0 else f"FAILED ({done.code})"
+            print(f"== {item.lane}: {verdict} in {done.seconds:.0f}s", flush=True)
+            if done.code != 0:
+                failed.append(item.lane)
+            elif item.keep:
+                write_receipt(item.lane, item.digest, sha, done.seconds)
     return failed
 
 
@@ -417,7 +431,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         fcntl.flock(lock, fcntl.LOCK_EX)
         states = plan(contract, sha, full, remote)
         only = set(lanes_arg)
-        selected: dict[str, tuple[str, str]] = {}
+        selected: list[Pending] = []
         for lane, (state, digest) in states.items():
             if state not in ("run", "live") or (only and lane not in only):
                 print(
@@ -425,9 +439,9 @@ def cmd_run(args: argparse.Namespace) -> int:
                     flush=True,
                 )
                 continue
-            selected[lane] = (state, digest)
+            selected.append(Pending(lane, digest, state == "run"))
         failed = run_lanes(contract, selected, sha)
-        ran = set(selected) - set(failed)
+        ran = {p.lane for p in selected} - set(failed)
     if failed:
         print(f"gate: failed: {', '.join(failed)}", file=sys.stderr)
         return 1
