@@ -11,7 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 # Properties whose values are TEXT and so carry RFC 5545 escapes.
-TEXT = frozenset({"SUMMARY", "DESCRIPTION", "COMMENT", "LOCATION", "X-TALOS-LOG", "X-TALOS-SOURCE"})
+TEXT = frozenset(
+    {"SUMMARY", "DESCRIPTION", "COMMENT", "LOCATION", "X-TALOS-AGENT-PROMPT", "X-TALOS-LOG", "X-TALOS-SOURCE"}
+)
 PRODID = "-//talos-hq//talos-bar deadlines//EN"
 
 
