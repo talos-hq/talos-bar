@@ -397,10 +397,12 @@ def test_detailed_clock_renders_and_ticks_without_reopening(ui: UI) -> None:
     assert all(f"{row['city']}:" in rendered for row in remote_rows)
     assert any(" • " in text for text in rendered)
     assert "KOrganizer" not in " ".join(rendered)
-    QTest.qWait(1100)
-    assert bar._pool.waitForDone(1000)  # pyright: ignore[reportPrivateUsage]
-    QTest.qWait(30)
-    refreshed = cast("dict[str, object]", bar.property("popup"))
-    assert cast("dict[str, str]", refreshed["local"])["time"] != before
+
+    def shown_time() -> str:
+        refreshed = cast("dict[str, object]", bar.property("popup"))
+        return cast("dict[str, str]", refreshed["local"])["time"]
+
+    wait_until(lambda: shown_time() != before)
+    assert shown_time() != before
     assert bar.openId == "clock"
     assert next(i for i in popup.findChildren(QQuickItem) if i.property("cityWidth") is not None) is body

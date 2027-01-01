@@ -3,8 +3,9 @@
 //! Parsing (the scripts' JSON) and formatting (to [`Line`]s) are pure and tested here with no
 //! script, compositor or GPU; [`draw`] only maps lines onto `Frame` widgets.
 
+use crate::instructors::{LIVE, Others};
 use crate::protocol::{BadgeTone, LinkKind, SourceStatus, VisitStatus};
-use kernal_api::gfx::{Event, Frame, Key};
+use kernal_api::gfx::{Color, Event, Frame, Key, TextRole, TextStyle};
 use serde::Deserialize;
 
 /// What clicking a row or button asks for.
@@ -64,6 +65,11 @@ pub enum Line {
     /// The whole-file editor over the same draft, `rows` lines tall; Enter is a newline.
     Area {
         rows: usize,
+    },
+    /// An instructor's name after a dot: red on a call, else their colour (`None`: the accent).
+    Lane {
+        name: String,
+        color: Option<Color>,
     },
     Separator,
 }
@@ -501,6 +507,9 @@ pub struct Agenda {
     /// "Nothing scheduled for 1 hour", "... for the rest of the day", or "" (#58).
     pub free_label: String,
     pub error: String,
+    /// The other instructors, from a server's state only: never part of the agenda itself.
+    #[serde(skip)]
+    pub others: Others,
 }
 
 fn item_belongs_to_actor(
@@ -518,105 +527,134 @@ fn item_belongs_to_actor(
     item_instructor.eq_ignore_ascii_case(actor_name)
 }
 
+/// The actor's time zone (an unknown one is Pacific, as in the Qt bar).
+pub fn actor_zone(state: &crate::protocol::RemoteState) -> chrono_tz::Tz {
+    state
+        .actor
+        .tz
+        .parse()
+        .unwrap_or(chrono_tz::America::Los_Angeles)
+}
+
+/// `9:05 AM`.
+pub fn hm(dt: chrono::DateTime<chrono_tz::Tz>) -> String {
+    dt.format("%I:%M %p")
+        .to_string()
+        .trim_start_matches('0')
+        .to_owned()
+}
+
+/// `in 5 min` or `in 1h 05m`, never negative.
+pub fn countdown(seconds: f64) -> String {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "non-negative mins"
+    )]
+    let mins = (seconds.max(0.0) / 60.0).round() as u64;
+    if mins < 60 {
+        format!("in {mins} min")
+    } else {
+        format!("in {}h {:02}m", mins / 60, mins % 60)
+    }
+}
+
+/// One server agenda item as a panel row, its times in `tz`.
+pub fn project_item(
+    item: &crate::protocol::AgendaItem,
+    now: chrono::DateTime<chrono::Utc>,
+    tz: chrono_tz::Tz,
+    is_tomorrow: bool,
+) -> Meeting {
+    let start_dt = chrono::DateTime::parse_from_rfc3339(&item.start_utc)
+        .map_or(now, |d| d.with_timezone(&chrono::Utc));
+    let end_dt = chrono::DateTime::parse_from_rfc3339(&item.end_utc)
+        .map_or(start_dt, |d| d.with_timezone(&chrono::Utc));
+    let (status, time) = if item.all_day {
+        (MeetingStatus::AllDay, "All day".to_owned())
+    } else {
+        let st = if end_dt <= now {
+            MeetingStatus::Past
+        } else if start_dt <= now && now < end_dt {
+            MeetingStatus::Current
+        } else {
+            MeetingStatus::Upcoming
+        };
+        let t = format!(
+            "{} - {}",
+            hm(start_dt.with_timezone(&tz)),
+            hm(end_dt.with_timezone(&tz))
+        );
+        (st, t)
+    };
+    let visit_text = item.visit_status.as_str();
+    let pay_badges: Vec<&crate::protocol::Badge> = item
+        .badges
+        .iter()
+        .filter(|b| visit_text.is_empty() || b.text != visit_text)
+        .collect();
+    let payment_label = pay_badges
+        .iter()
+        .map(|b| b.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let payment_state = if pay_badges
+        .iter()
+        .any(|b| matches!(b.normalized_tone(), BadgeTone::Unpaid | BadgeTone::Error))
+    {
+        PaymentState::Unpaid
+    } else if pay_badges
+        .iter()
+        .any(|b| b.normalized_tone() == BadgeTone::Paid)
+    {
+        PaymentState::Paid
+    } else if !pay_badges.is_empty() {
+        PaymentState::Other
+    } else {
+        PaymentState::None
+    };
+    #[allow(clippy::cast_precision_loss, reason = "epoch seconds")]
+    let (start, end) = (start_dt.timestamp() as f64, end_dt.timestamp() as f64);
+    Meeting {
+        title: item.title.clone(),
+        time,
+        start,
+        end,
+        all_day: item.all_day,
+        status,
+        meeting: item.meeting,
+        location: item.location.clone(),
+        url: if item.url.is_empty() {
+            item.web_join_url.clone()
+        } else {
+            item.url.clone()
+        },
+        link_kind: item.link_kind,
+        join_url: item.join_url.clone(),
+        details: item.details.clone(),
+        emails: item.contacts.emails.clone(),
+        phones: item.contacts.phones.clone(),
+        tomorrow: is_tomorrow,
+        payment_label,
+        payment_state,
+        visit_status: item.visit_status,
+    }
+}
+
 pub fn agenda_from_v1(
     state: &crate::protocol::RemoteState,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Agenda {
-    let tz: chrono_tz::Tz = state
-        .actor
-        .tz
-        .parse()
-        .unwrap_or(chrono_tz::America::Los_Angeles);
+    let tz = actor_zone(state);
     let local_now = now.with_timezone(&tz);
     let date_label = local_now.format("%A, %b %-d").to_string();
-    let hm = |dt: chrono::DateTime<chrono_tz::Tz>| {
-        dt.format("%I:%M %p")
-            .to_string()
-            .trim_start_matches('0')
-            .to_owned()
-    };
-    let project = |item: &crate::protocol::AgendaItem, is_tomorrow: bool| -> Meeting {
-        let start_dt = chrono::DateTime::parse_from_rfc3339(&item.start_utc)
-            .map_or(now, |d| d.with_timezone(&chrono::Utc));
-        let end_dt = chrono::DateTime::parse_from_rfc3339(&item.end_utc)
-            .map_or(start_dt, |d| d.with_timezone(&chrono::Utc));
-        let (status, time) = if item.all_day {
-            (MeetingStatus::AllDay, "All day".to_owned())
-        } else {
-            let st = if end_dt <= now {
-                MeetingStatus::Past
-            } else if start_dt <= now && now < end_dt {
-                MeetingStatus::Current
-            } else {
-                MeetingStatus::Upcoming
-            };
-            let t = format!(
-                "{} - {}",
-                hm(start_dt.with_timezone(&tz)),
-                hm(end_dt.with_timezone(&tz))
-            );
-            (st, t)
-        };
-        let visit_text = item.visit_status.as_str();
-        let pay_badges: Vec<&crate::protocol::Badge> = item
-            .badges
-            .iter()
-            .filter(|b| visit_text.is_empty() || b.text != visit_text)
-            .collect();
-        let payment_label = pay_badges
-            .iter()
-            .map(|b| b.text.as_str())
-            .collect::<Vec<_>>()
-            .join(" · ");
-        let payment_state = if pay_badges
-            .iter()
-            .any(|b| matches!(b.normalized_tone(), BadgeTone::Unpaid | BadgeTone::Error))
-        {
-            PaymentState::Unpaid
-        } else if pay_badges
-            .iter()
-            .any(|b| b.normalized_tone() == BadgeTone::Paid)
-        {
-            PaymentState::Paid
-        } else if !pay_badges.is_empty() {
-            PaymentState::Other
-        } else {
-            PaymentState::None
-        };
-        #[allow(clippy::cast_precision_loss, reason = "epoch seconds")]
-        let (start, end) = (start_dt.timestamp() as f64, end_dt.timestamp() as f64);
-        Meeting {
-            title: item.title.clone(),
-            time,
-            start,
-            end,
-            all_day: item.all_day,
-            status,
-            meeting: item.meeting,
-            location: item.location.clone(),
-            url: if item.url.is_empty() {
-                item.web_join_url.clone()
-            } else {
-                item.url.clone()
-            },
-            link_kind: item.link_kind,
-            join_url: item.join_url.clone(),
-            details: item.details.clone(),
-            emails: item.contacts.emails.clone(),
-            phones: item.contacts.phones.clone(),
-            tomorrow: is_tomorrow,
-            payment_label,
-            payment_state,
-            visit_status: item.visit_status,
-        }
-    };
     let mut events = Vec::new();
     let mut done = Vec::new();
     for item in &state.agenda.events {
         if !item_belongs_to_actor(item, &state.actor) {
             continue;
         }
-        let row = project(item, false);
+        let row = project_item(item, now, tz, false);
         if row.status == MeetingStatus::Past {
             done.push(row);
         } else {
@@ -628,7 +666,7 @@ pub fn agenda_from_v1(
         .tomorrow
         .iter()
         .filter(|i| item_belongs_to_actor(i, &state.actor))
-        .map(|i| project(i, true))
+        .map(|i| project_item(i, now, tz, true))
         .collect();
     let current = events
         .iter()
@@ -649,7 +687,7 @@ pub fn agenda_from_v1(
             .copied()
             .cloned()
     });
-    let mut countdown = String::new();
+    let mut until = String::new();
     let mut free_label = String::new();
     let mut next_hour_label = String::new();
     #[allow(clippy::cast_precision_loss, reason = "epoch seconds")]
@@ -665,17 +703,7 @@ pub fn agenda_from_v1(
         };
     } else if let Some(n) = &next {
         let gap = (n.start - now_s).max(0.0);
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "non-negative mins"
-        )]
-        let mins = (gap / 60.0).round() as u64;
-        countdown = if mins < 60 {
-            format!("in {mins} min")
-        } else {
-            format!("in {}h {:02}m", mins / 60, mins % 60)
-        };
+        until = countdown(gap);
         if gap >= 3600.0 {
             free_label = "Nothing scheduled for 1 hour".to_owned();
         }
@@ -697,10 +725,11 @@ pub fn agenda_from_v1(
         live,
         following,
         next_label,
-        countdown,
+        countdown: until,
         next_hour_label,
         free_label,
         error,
+        others: Others::from_state(state),
     }
 }
 
@@ -907,6 +936,37 @@ pub fn agenda_lines(
     lines
 }
 
+/// The other instructors' panel (Agenda.qml's `groups`): per instructor the name, what they are
+/// doing now and their sessions, then the `selected` session's details.
+pub fn instructor_lines(
+    others: &Others,
+    now: chrono::DateTime<chrono::Utc>,
+    selected: Option<&Meeting>,
+) -> Vec<Line> {
+    let mut lines = vec![
+        Line::Heading("Other instructors".to_owned()),
+        text("Sessions through the next 2 weeks"),
+    ];
+    for group in others.groups(now) {
+        lines.push(Line::Separator);
+        lines.push(Line::Lane {
+            color: if group.live { Some(LIVE) } else { group.color },
+            name: group.name,
+        });
+        lines.push(text(group.headline));
+        lines.extend(
+            group
+                .rows
+                .iter()
+                .map(|row| meeting_row(row, selected, false)),
+        );
+    }
+    if let Some(row) = selected {
+        lines.extend(details_lines(row));
+    }
+    lines
+}
+
 // ── shared ───────────────────────────────────────────────────────────────────────────────────
 
 /// What a panel shows for a fetch that has not finished or failed.
@@ -961,7 +1021,7 @@ pub fn height(
             Line::Row { text, .. } => rows(text) + 6.0,
             Line::Buttons(_) => row + 6.0,
             // A horizontal row, as tall as a button row.
-            Line::Pair(..) => row + 6.0,
+            Line::Pair(..) | Line::Lane { .. } => row + 6.0,
             // A single-line text field: a row with frame padding.
             Line::Field { .. } => row + 8.0,
             // A code editor: its rows plus frame padding.
@@ -988,7 +1048,6 @@ pub fn wrapped(text_width: f32, width: f32) -> usize {
     n
 }
 
-/// Draws `lines`; returns the act of a row or button clicked (or activated with Enter).
 /// The right-click screen menu (the Qt bar's `ScreenMenu.qml`): one row per output, the
 /// current one ticked and highlighted.
 pub fn screen_lines(outputs: &[crate::screen::Output]) -> Vec<Line> {
@@ -1012,6 +1071,23 @@ pub fn screen_lines(outputs: &[crate::screen::Output]) -> Vec<Line> {
     lines
 }
 
+/// The status dot's text, for measuring. The bar's font has no `●`.
+pub const DOT: &str = "•";
+
+/// A status dot in `color`, or the theme's accent.
+pub fn dot(frame: &mut Frame<'_>, color: Option<Color>) {
+    frame.styled_label(
+        DOT,
+        TextStyle {
+            role: TextRole::Accent,
+            color,
+            strong: true,
+            ..TextStyle::default()
+        },
+    );
+}
+
+/// Draws `lines`; returns the act of a row or button clicked (or activated with Enter).
 pub fn draw(frame: &mut Frame<'_>, lines: &[Line], size: f32, draft: &mut String) -> Option<Act> {
     let mut acted = None;
     let column = lines
@@ -1065,6 +1141,16 @@ pub fn draw(frame: &mut Frame<'_>, lines: &[Line], size: f32, draft: &mut String
             Line::Area { rows } => {
                 frame.text_area(draft, *rows);
             }
+            Line::Lane { name, color } => frame.horizontal(|row| {
+                dot(row, *color);
+                row.styled_label(
+                    name,
+                    TextStyle {
+                        strong: true,
+                        ..TextStyle::default()
+                    },
+                );
+            }),
             Line::Separator => frame.separator(),
         }
     }

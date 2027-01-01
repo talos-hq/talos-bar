@@ -143,6 +143,15 @@ nested KWin with two outputs and real injected clicks: the menu opened, the
   the agenda panel. It is laid out from the width the zones leave, measured
   in the frame, and cut with `…`, so it can never drop a zone; a test
   asserts the zone count at 1280 px is the same with and without it.
+- **Instructors cell:** what the other instructors are doing (`Aaron: on
+  call` after a red dot, `Aaron: 2:00 PM`, `Instructors: free`), right of
+  everything else. A click opens their sessions, per instructor, in the
+  owner's time zone. It reads `sections.instructors` of a
+  `talos-bar-state/v1` document, so it appears only when
+  `TALOS_BAR_AGENDA_CMD` prints one (`calendar_agenda.py` does not), and only
+  for the owner's key. Unlike the agenda cell it is never dropped: on a narrow
+  bar the last clock zones make room. Wording: `src/instructors.rs`, as
+  `src/talos_bar/instructor_lanes.py`.
 - **Task editing:** the tasks panel has a field above the list. Type and
   press Enter (or *Add task*) to add (`tasks_cli.py add64`); *Edit…* makes
   rows pick a task, which fills the field, then *Save* rewrites its text and
@@ -240,7 +249,7 @@ The local zone is `TZ`, then the OS setting, then UTC.
 
 ## Usage
 
-    talos-bar-rs [--endpoint E] [--config PATH] [--no-tray] [--screenshot PNG [--panel tasks|agenda|world]]
+    talos-bar-rs [--endpoint E] [--config PATH] [--no-tray] [--screenshot PNG [--panel tasks|agenda|instructors|world]]
 
 `--screenshot` renders the bar offscreen (`gfx::snapshot`) to a PNG and exits;
 with `--panel` it runs that panel's script and renders the panel instead.
