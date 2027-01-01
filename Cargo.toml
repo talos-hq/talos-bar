@@ -73,4 +73,7 @@ steps = ["fmt", "clippy", "python"]
 python = { basedpyright = { mode = "off" } }
 extra = [
   ["uv", "run", "--locked", "pyrighter", "--baselinemode", "lock"],
+  # Copied unchanged from another repository, so checked in that repository's style.
+  ["uv", "run", "--locked", "ruff", "check", "--isolated", "--line-length", "100", "ci", "ci.py", "tests/test_ci_gate.py"],
+  ["uv", "run", "--locked", "ruff", "format", "--isolated", "--line-length", "100", "--check", "ci", "ci.py", "tests/test_ci_gate.py"],
 ]

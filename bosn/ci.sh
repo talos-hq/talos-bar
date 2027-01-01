@@ -13,21 +13,20 @@ crate() {
   soldr cargo test --locked -p "$1" -- --quiet
 }
 
-clippy() {
-  soldr cargo clippy --locked -p "$1" --all-targets -- -D warnings
-}
-
 build() {
   soldr cargo build --locked -p "$1"
 }
 
 lane_gate() {
   echo "== gate"
-  # `python -m` puts /repo on sys.path, where `ci` lives. --isolated: these files are
-  # copied unchanged from another repository and are checked by that repository's style.
+  # `python -m` puts /repo on sys.path, where `ci` lives.
   uv run --locked python -m pytest -q tests/test_ci_gate.py
-  uv run --locked ruff check --isolated --line-length 100 ci ci.py tests/test_ci_gate.py
-  uv run --locked ruff format --isolated --line-length 100 --check ci ci.py tests/test_ci_gate.py
+}
+
+# rustfmt, Clippy for every crate, Ruff and pyrighter: Cargo.toml [workspace.metadata.soldr.lint].
+lane_lint() {
+  echo "== lint"
+  soldr lint --check --locked
 }
 
 lane_searchd() {
@@ -36,20 +35,15 @@ lane_searchd() {
 
 lane_popover() {
   crate talos-popover
-  clippy talos-popover
 }
 
 lane_bar() {
   crate talos-bar-rs
-  clippy talos-bar-rs
 }
 
 lane_python() {
   echo "== python"
   uv run --locked pytest -q tests --ignore=tests/test_ci_gate.py
-  uv run --locked ruff check src tests
-  uv run --locked ruff format --check src tests
-  uv run --locked pyrighter --baselinemode lock
 }
 
 lane_rendering() {
@@ -79,6 +73,6 @@ lane_rendering() {
 if [ $# -gt 0 ]; then
   "lane_$1"
 else
-  for lane in gate searchd popover bar python rendering; do "lane_$lane"; done
+  for lane in gate lint searchd popover bar python rendering; do "lane_$lane"; done
 fi
 echo "bosn ci: PASS"

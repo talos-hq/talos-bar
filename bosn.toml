@@ -34,6 +34,10 @@ cmd = "bash /repo/bosn/ci.sh"
 stack = "ci"
 cmd = "bash /repo/bosn/ci.sh gate"
 
+[task.lint]
+stack = "ci"
+cmd = "bash /repo/bosn/ci.sh lint"
+
 [task.searchd]
 stack = "ci"
 cmd = "bash /repo/bosn/ci.sh searchd"

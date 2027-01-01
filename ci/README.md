@@ -8,6 +8,8 @@ PRs are proven on the developer's machine, not on GitHub Actions.
    after the push, posts the `local-gate` commit status to the repository pushed to.
 3. `local-gate` is the required check where branch protection is available.
 
+With `jobs` in `[gate]` that many lanes run at once.
+
 `./ci.py plan` shows what would run. `./ci.py run --full` ignores receipts and the
 base. `./ci.py run <lane>` runs one lane for diagnosis. `git push --no-verify` backs
 up unfinished work, but such a head has no status and cannot land where it is required.
