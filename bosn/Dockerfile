@@ -1,3 +1,4 @@
+# rust-toolchain.toml selects the compiler. This base only supplies rustup.
 FROM rust:1.95.0-bookworm@sha256:6258907abe69656e41cd992e0b705cdcfabcbbe3db374f92ed2d47121282d4a1
 
 # Bosn derives a managed image identity from this Dockerfile. Keep this
@@ -14,4 +15,4 @@ RUN apt-get update \
         libxi6 libxrandr2 libxinerama1 libxxf86vm1 libwayland-client0 \
     && rm -rf /var/lib/apt/lists/* \
     && pip3 install --break-system-packages uv==0.9.7 soldr \
-    && rustup component add clippy rustfmt
+    && rustup toolchain install nightly-2026-11-13 --profile minimal --component clippy,rustfmt
